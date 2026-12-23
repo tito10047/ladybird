@@ -1800,6 +1800,11 @@ WindowConfiguration Application::configuration_for_new_window() const
 
 void Application::open_new_tab()
 {
+    if (on_new_page_request) {
+        on_new_page_request({ .page = settings().new_tab_page_url() });
+        return;
+    }
+
     if (!m_active_window) {
         open_new_window(WebView::IsPrivate::No);
         return;
@@ -2509,6 +2514,11 @@ void Application::focus_view_from_notification(u64 view_id)
 
 void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Optional<u64> view_id, WebView::IsPrivate is_private)
 {
+    if (on_new_page_request) {
+        on_new_page_request({ .page = url, .is_private = is_private });
+        return;
+    }
+
     BrowserWindow* window = nullptr;
     if (view_id.has_value()) {
         if (auto* view = RemoteView::find(*view_id))
@@ -2637,6 +2647,11 @@ BrowserWindow* Application::window_for_new_tab(Optional<u64> source_view_id, Web
 
 void Application::open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab)
 {
+    if (on_new_page_request) {
+        on_new_page_request({ .page = NewPageRequest::HubView { view_id }, .is_private = is_private, .activate_tab = activate_tab });
+        return;
+    }
+
     if (auto* window = window_for_new_tab(source_view_id, is_private))
         window->create_new_tab(activate_tab, view_id);
     else
@@ -2645,6 +2660,11 @@ void Application::open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id
 
 void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) const
 {
+    if (on_new_page_request) {
+        on_new_page_request({ .page = url, .is_private = is_private, .activate_tab = activate_tab });
+        return;
+    }
+
     auto* window = window_for_new_tab(source_view_id, is_private);
     if (!window) {
         const_cast<Application&>(*this).new_window({ url }, {}, BrowserWindow::IsPopupWindow::No, is_private);
@@ -2656,6 +2676,12 @@ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTa
 
 void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
 {
+    if (on_new_page_request) {
+        for (auto const& url : urls)
+            on_new_page_request({ .page = url, .activate_tab = Web::HTML::ActivateTab::No });
+        return;
+    }
+
     if (urls.is_empty())
         return;
 
@@ -2681,11 +2707,21 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
 
 void Application::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate is_private)
 {
+    if (on_new_page_request) {
+        on_new_page_request({ .page = url, .is_private = is_private, .wants_new_window = true });
+        return;
+    }
+
     new_window({ url }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
 }
 
 void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) const
 {
+    if (on_new_page_request) {
+        on_new_page_request({ .page = move(navigation), .is_private = is_private, .activate_tab = activate_tab });
+        return;
+    }
+
     auto* window = window_for_new_tab(source_view_id, is_private);
     if (!window) {
         auto url = navigation.url;
@@ -2707,6 +2743,11 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
 
 void Application::open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private)
 {
+    if (on_new_page_request) {
+        on_new_page_request({ .page = move(navigation), .is_private = is_private, .wants_new_window = true });
+        return;
+    }
+
     auto url = navigation.url;
     new_window({ move(url) }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation));
 }
