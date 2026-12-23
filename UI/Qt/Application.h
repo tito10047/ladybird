@@ -102,6 +102,22 @@ public:
 
     Function<void(Vector<URL::URL> const&)> on_new_tab;
     Function<void(Vector<URL::URL> const&, WebView::IsPrivate)> on_new_window;
+
+    // A page that the user or another page asked to open in a new tab or window: a URL, a navigation that a page
+    // started, or a view that the Hub made already.
+    struct NewPageRequest {
+        struct HubView {
+            u64 id { 0 };
+        };
+        Variant<URL::URL, Web::HTML::PreparedNavigationDescriptor, HubView> page;
+        WebView::IsPrivate is_private { WebView::IsPrivate::No };
+        Web::HTML::ActivateTab activate_tab { Web::HTML::ActivateTab::Yes };
+        bool wants_new_window { false };
+    };
+    // When set, opens such pages in place of the browser windows' tabs, for a UI that shows its pages in windows of
+    // its own.
+    Function<void(NewPageRequest)> on_new_page_request;
+
     static WebView::Settings& settings() { return *s_the->m_settings; }
     // Windows can be shown before the settings are known, as the one that asks about an unresponsive browser.
     static bool has_settings() { return s_the && s_the->m_settings; }
