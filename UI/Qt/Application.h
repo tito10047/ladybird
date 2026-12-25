@@ -11,6 +11,7 @@
 #include <AK/Function.h>
 #include <AK/Optional.h>
 #include <AK/Platform.h>
+#include <AK/ScopeGuard.h>
 #include <AK/String.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
@@ -24,6 +25,7 @@
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CrashReportOutbox.h>
+#include <LibWebView/NotificationBackend.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/UpdateCheck.h>
 #include <UI/Qt/BrowserWindow.h>
@@ -110,6 +112,18 @@ public:
     // A browser on the profile was launched for an installed web application, which the UI knows by its ID. Without
     // this, such a launch opens a new window.
     Function<void(String const& web_app_id)> on_open_web_app;
+    // The application that a notification of a page in the view shows as, such as an installed web application that the
+    // view has a window of. Without this, or where it gives nothing, it shows as this application, by its desktop entry
+    // and its name.
+    Function<Optional<WebView::NotificationApplication>(u64 view_id)> notification_application_for_view;
+    WebView::NotificationApplication notification_application(Optional<u64> view_id) const;
+
+    // The desktop handed over a token for what the user did, such as a click on a notification or a launch that came to
+    // this browser, with which the window that it activates may take the focus (xdg-activation on Wayland).
+    void set_activation_token(String activation_token) { m_activation_token = move(activation_token); }
+    // Until the guard goes away, the window that this process activates or shows next does so with the token, if one came.
+    // A token that no window took is not left for a later activation.
+    ScopeGuard<Function<void()>> activate_with_token();
 
     // A page that the user or another page asked to open in a new tab or window: a URL, a navigation that a page
     // started, or a view that the Hub made already.
@@ -553,6 +567,7 @@ private:
 
     HashMap<u64, NonnullOwnPtr<WebView::PictureInPictureWindow>> m_picture_in_picture_windows;
     OwnPtr<WebView::NotificationBackend> m_notification_backend;
+    Optional<String> m_activation_token;
     OwnPtr<WebView::MediaSessionPlatformBackend> m_media_session_platform_backend;
     bool m_media_session_platform_backend_is_unavailable { false };
     HashMap<u64, NonnullRefPtr<WebView::ExternalURLHandler>> m_external_url_handlers;

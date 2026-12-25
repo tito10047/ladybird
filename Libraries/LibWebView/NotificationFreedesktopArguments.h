@@ -54,7 +54,8 @@ struct FreedesktopNotifyArguments {
 
 // Lays a notification out for the daemon: the attribution opens the body, markup is escaped only for a daemon that
 // renders it, a notification that requires interaction never expires and is critical, and one shown by a daemon
-// without a notification center (no "persistence") expires after 25 seconds rather than at the daemon's whim.
+// without a notification center (no "persistence") expires after 25 seconds rather than at the daemon's whim. It shows
+// as the notification's application, or else as Ladybird.
 WEBVIEW_API FreedesktopNotifyArguments build_notify_arguments(PlatformNotification const&, FreedesktopCapabilities const&, u32 replaces_daemon_id);
 
 }

@@ -35,6 +35,7 @@ public:
     Function<void(Vector<URL::URL> const&)> on_new_tab;
     Function<void(Vector<URL::URL> const&, IsPrivate)> on_new_window;
     Function<void(String const& web_app_id)> on_open_web_app;
+    Function<void(String const& activation_token)> on_activation_token;
 
 private:
     UIProcessConnectionFromClient(NonnullOwnPtr<IPC::Transport>, int client_id);
@@ -42,6 +43,7 @@ private:
     virtual void create_new_tab(Vector<ByteString> urls) override;
     virtual void create_new_window(Vector<ByteString> urls, IsPrivate is_private) override;
     virtual void open_web_app(String web_app_id) override;
+    virtual void set_activation_token(String activation_token) override;
 };
 
 class WEBVIEW_API BrowserProcess {
@@ -88,6 +90,9 @@ public:
     Function<void(String const& web_app_id)> on_open_web_app;
     // A launch for an installed web application hands only the application over to a browser that runs already.
     void set_web_app_id_to_hand_over(Optional<String> web_app_id) { m_web_app_id_to_hand_over = move(web_app_id); }
+    // The token that the desktop gave a launch that was handed over, which comes right before what the launch opens, and
+    // lets the UI bring the window that shows it to the front.
+    Function<void(String const& activation_token)> on_activation_token;
 
 private:
     void accept_transport(NonnullOwnPtr<IPC::Transport>);

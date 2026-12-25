@@ -78,6 +78,7 @@ private:
     virtual void app_open_new_tab(Vector<URL::URL> urls) override;
     virtual void app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private) override;
     virtual void app_open_web_app(String web_app_id) override;
+    virtual void app_set_activation_token(String activation_token) override;
     virtual void pip_open(u64 view_id, u64 owner_view_id, Gfx::IntSize video_size) override;
     virtual void pip_hide(u64 view_id) override;
     virtual void pip_set_video_size(u64 view_id, Gfx::IntSize video_size) override;
@@ -99,7 +100,7 @@ private:
     virtual void extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt, IPC::Reply<bool> reply) override;
     virtual void extension_notice(String title, String text) override;
     virtual void choose_extension_to_install() override;
-    virtual void notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon) override;
+    virtual void notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon, Optional<u64> view_id) override;
     virtual void notification_close(u64 id) override;
     virtual void media_session_update(Optional<Web::MediaSession::MediaSessionState>) override;
     virtual void geolocation_start() override;

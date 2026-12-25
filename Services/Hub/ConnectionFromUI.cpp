@@ -26,6 +26,7 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
 {
     // Lienka: apart from the hooks below, so that upstream can add to them without conflicts.
     Application::the().browser_process().on_open_web_app = [this](auto const& web_app_id) { send<Messages::HubClient::AppOpenWebApp>(web_app_id); };
+    Application::the().browser_process().on_activation_token = [this](auto const& activation_token) { send<Messages::HubClient::AppSetActivationToken>(activation_token); };
 
     s_the = this;
 
@@ -75,6 +76,7 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
 ConnectionFromUI::~ConnectionFromUI()
 {
     Application::the().browser_process().on_open_web_app = nullptr;
+    Application::the().browser_process().on_activation_token = nullptr;
 
     WebView::ApplicationWebUI::set_callbacks({});
     Application::settings().on_persist = nullptr;

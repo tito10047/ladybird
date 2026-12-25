@@ -469,7 +469,7 @@ endpoint HubClient
     extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt) => async (bool accepted)
     extension_notice(String title, String text) =|
     choose_extension_to_install() =|
-    notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon) =|
+    notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon, Optional<u64> view_id) =|
     notification_close(u64 id) =|
     media_session_update(Optional<Web::MediaSession::MediaSessionState> state) =|
     geolocation_start() =|
@@ -648,4 +648,6 @@ endpoint HubClient
     view_compositor_layers_change(u64 view_id, Compositing::CompositorLayersDescription layers) =|
     // A launch for an installed web application, which the UI knows by its ID.
     app_open_web_app(String web_app_id) =|
+    // The token that the desktop gave a launch that was handed over, right before what the launch opens.
+    app_set_activation_token(String activation_token) =|
 }
