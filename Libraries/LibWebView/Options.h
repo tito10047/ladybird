@@ -130,6 +130,9 @@ struct BrowserOptions {
     // How much memory a WebContent process may use before it is ended. Zero means that there is no limit, and no value
     // means the default limit for this machine.
     Optional<u64> web_content_memory_limit_in_bytes {};
+    // The installed web application that the browser was launched for. The UI opens it, rather than any URLs or a new
+    // window, and knows it by this ID.
+    Optional<String> web_app_id {};
 };
 
 enum class HTTPDiskCacheMode {

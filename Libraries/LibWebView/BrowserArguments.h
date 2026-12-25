@@ -73,6 +73,7 @@ struct WEBVIEW_API BrowserArguments {
     bool file_scheme_urls_have_tuple_origins { false };
     Vector<ByteString> extension_directories;
     Vector<ByteString> extension_ids_to_forget;
+    Optional<StringView> web_app_id;
 };
 
 }

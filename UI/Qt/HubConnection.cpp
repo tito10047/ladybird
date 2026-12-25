@@ -965,6 +965,19 @@ void HubConnection::app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivat
         application.on_new_window(urls, is_private);
 }
 
+void HubConnection::app_open_web_app(String web_app_id)
+{
+    auto& application = Application::the();
+    if (application.on_open_web_app) {
+        application.on_open_web_app(web_app_id);
+        return;
+    }
+    // NB: A UI that has no web applications of its own got this launch from a desktop entry that another UI made for
+    //     the profile. It opens a new window, as for a launch without URLs, so that the user sees that it arrived.
+    if (application.on_new_window)
+        application.on_new_window({}, WebView::IsPrivate::No);
+}
+
 void HubConnection::web_ui_opened(u64 web_ui_id, String host, WebView::IsPrivate is_private)
 {
     Application::web_ui_pages().page_opened(web_ui_id, host, is_private);
