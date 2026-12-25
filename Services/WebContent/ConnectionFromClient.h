@@ -413,6 +413,9 @@ private:
     virtual void picture_in_picture_window_did_close(Web::PageId page_id, bool pause_video) override;
     virtual void set_picture_in_picture_window_controls_in_use(Web::PageId page_id, bool in_use) override;
 
+    virtual void request_manifest(Web::PageId page_id, IPC::Reply<Optional<Web::HTML::FetchedManifest>> reply) override;
+    virtual void request_manifest_image_resource(Web::PageId page_id, URL::URL url, Gfx::IntSize size, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply) override;
+
     RefPtr<TestConnection> m_test_connection;
     RefPtr<Web::Compositor::CompositorConnection> m_compositor_connection;
     bool m_compositor_connection_replaced_another { false };

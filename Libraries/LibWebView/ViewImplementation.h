@@ -52,6 +52,7 @@
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/FaviconChangeCause.h>
+#include <LibWebCommon/HTML/FetchedManifest.h>
 #include <LibWebCommon/HTML/FileFilter.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/InputMode.h>
@@ -328,6 +329,11 @@ public:
     Optional<Web::CompositorContextId> compositor_context_id_of_display_page() const;
     // What the view shows, from the Compositor, scaled down to fit within the size given.
     void take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)>);
+    // The manifest of the page's top-level document, which the user agent processes when the user chooses to install
+    // the web application, and an image resource of that manifest, such as an icon. An SVG image is rasterized at the
+    // given size. The callbacks get nothing if the page has no manifest, or if a fetch fails.
+    void request_manifest(Function<void(Optional<Web::HTML::FetchedManifest>)>);
+    void request_manifest_image_resource(URL::URL const&, Gfx::IntSize, Function<void(Optional<Gfx::ShareableBitmap>)>);
     void update_ui_overlays();
     void set_compositor_layer_hidden(u64 layer_id, bool hidden);
     void set_selected_compositor_layers(Vector<u64> layer_ids);

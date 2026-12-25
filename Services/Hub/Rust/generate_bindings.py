@@ -138,6 +138,8 @@ CUSTOM_VIEW_CALLS = {
     "hide_extension_menu",
     "dump_gc_graph",
     "paste",
+    "request_manifest",
+    "request_manifest_image_resource",
 }
 
 

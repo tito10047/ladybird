@@ -679,4 +679,27 @@ impl Handler for Rc<Service> {
         view_set_marked_text_from_input_method => ViewSetMarkedTextFromInputMethod,
         view_commit_text_from_input_method => ViewCommitTextFromInputMethod,
     }}
+
+    fn view_request_manifest(
+        &mut self,
+        message: messages::ViewRequestManifest,
+        reply: Reply<messages::ViewRequestManifestResponse>,
+    ) -> Result<(), Misbehavior> {
+        // A reply that a gone view drops tells the UI that there is no manifest.
+        if let Some(view) = self.browser.find(message.view_id) {
+            message.apply(view, reply);
+        }
+        Ok(())
+    }
+
+    fn view_request_manifest_image_resource(
+        &mut self,
+        message: messages::ViewRequestManifestImageResource,
+        reply: Reply<messages::ViewRequestManifestImageResourceResponse>,
+    ) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.find(message.view_id) {
+            message.apply(view, reply);
+        }
+        Ok(())
+    }
 }

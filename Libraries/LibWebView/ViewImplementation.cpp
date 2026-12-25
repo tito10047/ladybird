@@ -807,6 +807,20 @@ void ViewImplementation::take_frame_snapshot(Function<void(Optional<Gfx::Shareab
     Application::the().take_frame_snapshot(page().compositor_context_id(), move(callback));
 }
 
+void ViewImplementation::request_manifest(Function<void(Optional<Web::HTML::FetchedManifest>)> callback)
+{
+    page().async_request_manifest(m_page_requests.track([callback = move(callback)](IPC::ReplyOr<Optional<Web::HTML::FetchedManifest>> reply) mutable {
+        callback(reply.is_error() ? Optional<Web::HTML::FetchedManifest> {} : reply.release_value());
+    }));
+}
+
+void ViewImplementation::request_manifest_image_resource(URL::URL const& url, Gfx::IntSize size, Function<void(Optional<Gfx::ShareableBitmap>)> callback)
+{
+    page().async_request_manifest_image_resource(url, size, m_page_requests.track([callback = move(callback)](IPC::ReplyOr<Optional<Gfx::ShareableBitmap>> reply) mutable {
+        callback(reply.is_error() ? Optional<Gfx::ShareableBitmap> {} : reply.release_value());
+    }));
+}
+
 void ViewImplementation::set_scales_frames_to_fit(bool scales_frames_to_fit)
 {
     if (m_scales_frames_to_fit == scales_frames_to_fit)

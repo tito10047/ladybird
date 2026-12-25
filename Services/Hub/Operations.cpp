@@ -587,6 +587,16 @@ void hub_request_platform_features_description(PendingReply* reply)
     Answer { reply }(Application::the().describe_platform_features_for_report({}));
 }
 
+void hub_view_request_manifest(View* view, PendingReply* reply)
+{
+    view->request_manifest(Answer { reply });
+}
+
+void hub_view_request_manifest_image_resource(View* view, Arguments::ViewRequestManifestImageResource& arguments, PendingReply* reply)
+{
+    view->request_manifest_image_resource(arguments.url, arguments.size, Answer { reply });
+}
+
 void hub_extension_command_activated(View* view, Arguments::ExtensionCommandActivated& arguments)
 {
     WebView::ExtensionActions::dispatch_command(*view, arguments.shortcut);

@@ -395,6 +395,9 @@ set(SOURCES
     XML/XMLParser.cpp
 )
 
+# Lienka: apart from SOURCES, so that upstream can extend it without conflicts.
+list(APPEND SOURCES HTML/ObtainManifest.cpp)
+
 
 generate_css_implementation()
 

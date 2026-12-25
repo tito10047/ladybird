@@ -108,6 +108,11 @@ public:
     void set_wants_frame_notifications(bool wants_frame_notifications) { HubConnection::the().async_view_set_wants_frame_notifications(view_id(), wants_frame_notifications); }
     // What the view shows, from the Compositor, scaled down to fit within the size given.
     void take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)>);
+    // The manifest of the page, for installing the page as a web application, and an image resource of that manifest,
+    // such as an icon, rasterized at the given size if it is an SVG image. The callbacks get nothing if the page has no
+    // manifest, if a fetch fails, or if the view goes away first.
+    void request_manifest(Function<void(Optional<Web::HTML::FetchedManifest>)>);
+    void request_manifest_image_resource(URL::URL const&, Gfx::IntSize, Function<void(Optional<Gfx::ShareableBitmap>)>);
     void set_has_system_focus(bool has_system_focus) { HubConnection::the().async_view_set_has_system_focus(view_id(), has_system_focus); }
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void load_from_user_input(URL::URL const&);
