@@ -2,6 +2,7 @@
 #include <LibCompositing/Types.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Rect.h>
+#include <LibGfx/ShareableBitmap.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/File.h>
@@ -27,6 +28,7 @@
 #include <LibWebCommon/HTML/BroadcastChannelMessage.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/FetchedManifest.h>
 #include <LibWebCommon/HTML/RendererSeed.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
@@ -387,4 +389,9 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_picture_in_picture_window_controls_in_use(Web::PageId page_id, bool in_use) =|
 
     media_session_action(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) =|
+
+    // The manifest of the active document of the page, and an image resource of that manifest, such as an icon, for the
+    // user agent to process when the user chooses to install the web application.
+    request_manifest(Web::PageId page_id) => async (Optional<Web::HTML::FetchedManifest> manifest)
+    request_manifest_image_resource(Web::PageId page_id, URL::URL url, Gfx::IntSize size) => async (Optional<Gfx::ShareableBitmap> bitmap)
 }

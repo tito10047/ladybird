@@ -69,6 +69,7 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
+#include <LibWeb/HTML/ObtainManifest.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/DevToolsConsole.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -4279,6 +4280,48 @@ void ConnectionFromClient::set_picture_in_picture_window_controls_in_use(Web::Pa
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().set_picture_in_picture_window_controls_in_use(in_use);
+}
+
+// NB: The manifest of a page is that of the active document of its top-level traversable, which is hosted here unless the
+//     page is that of a navigable in another process.
+static GC::Ptr<Web::DOM::Document> active_document_of_top_level_traversable(Web::Page& page)
+{
+    if (!page.has_top_level_traversable())
+        return {};
+    auto* traversable = as_if<Web::HTML::LocalTraversableNavigable>(*page.top_level_traversable());
+    if (!traversable)
+        return {};
+    return traversable->active_document();
+}
+
+void ConnectionFromClient::request_manifest(Web::PageId page_id, IPC::Reply<Optional<Web::HTML::FetchedManifest>> reply)
+{
+    auto page = this->page(page_id);
+    auto document = page.has_value() ? active_document_of_top_level_traversable(page->page()) : nullptr;
+    if (!document) {
+        reply({});
+        return;
+    }
+    Web::HTML::obtain_the_manifest(*document, GC::create_function(document->heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::FetchedManifest> manifest) {
+        reply(manifest);
+    }));
+}
+
+void ConnectionFromClient::request_manifest_image_resource(Web::PageId page_id, URL::URL url, Gfx::IntSize size, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)
+{
+    auto page = this->page(page_id);
+    auto document = page.has_value() ? active_document_of_top_level_traversable(page->page()) : nullptr;
+    if (!document) {
+        reply({});
+        return;
+    }
+    Web::HTML::fetch_a_manifest_image_resource(*document, url, size, GC::create_function(document->heap(), GC::captures(move(reply)), [](auto& reply, RefPtr<Gfx::Bitmap const> bitmap) {
+        if (!bitmap) {
+            reply({});
+            return;
+        }
+        reply(bitmap->to_shareable_bitmap());
+    }));
 }
 
 }

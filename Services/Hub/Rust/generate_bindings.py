@@ -137,6 +137,8 @@ CUSTOM_VIEW_CALLS = {
     "click_extension_menu_item",
     "dump_gc_graph",
     "paste",
+    "request_manifest",
+    "request_manifest_image_resource",
 }
 
 
