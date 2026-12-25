@@ -103,6 +103,9 @@ public:
 
     Function<void(Vector<URL::URL> const&)> on_new_tab;
     Function<void(Vector<URL::URL> const&, WebView::IsPrivate)> on_new_window;
+    // A browser on the profile was launched for an installed web application, which the UI knows by its ID. Without
+    // this, such a launch opens a new window.
+    Function<void(String const& web_app_id)> on_open_web_app;
 
     // A page that the user or another page asked to open in a new tab or window: a URL, a navigation that a page
     // started, or a view that the Hub made already.

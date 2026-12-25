@@ -193,6 +193,7 @@ void hub_initialize(void* reply)
     state.profile_identifier = profile.identifier();
     state.profile_identity = profile.paths().identity;
     state.profile_is_temporary = profile.is_temporary();
+    state.web_app_id = options.web_app_id;
     return respond(reply, state);
 }
 
