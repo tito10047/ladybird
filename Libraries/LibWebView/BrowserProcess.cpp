@@ -7,6 +7,7 @@
 #include <AK/ByteString.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Time.h>
+#include <LibCore/Environment.h>
 #include <LibCore/Process.h>
 #include <LibCore/Socket.h>
 #include <LibCore/System.h>
@@ -402,10 +403,25 @@ NewWindow BrowserProcess::window_for_handover(ReadonlySpan<ByteString> raw_urls,
     return new_window;
 }
 
+// The token that the desktop launched this process with (xdg-activation, or a startup notification ID), with which the
+// browser that takes the launch over may bring its window to the front.
+static Optional<String> launch_activation_token()
+{
+    for (auto name : { "XDG_ACTIVATION_TOKEN"sv, "DESKTOP_STARTUP_ID"sv }) {
+        if (auto value = Core::Environment::get(name); value.has_value() && !value->is_empty()) {
+            if (auto token = String::from_utf8(*value); !token.is_error())
+                return token.release_value();
+        }
+    }
+    return {};
+}
+
 static BrowserProcess::Handover hand_over(UIProcessClient& client, Vector<ByteString> const& raw_urls, NewWindow new_window, Optional<String> const& web_app_id, AK::Duration timeout)
 {
     auto deadline = MonotonicTime::now() + timeout;
     bool done = false;
+    if (auto activation_token = launch_activation_token(); activation_token.has_value())
+        (void)client.send_sync_until<Messages::UIProcessServer::SetActivationToken>(deadline, *activation_token);
     // NB: A launch for a web application hands over only the application. The UI decides which window shows it.
     if (web_app_id.has_value()) {
         done = client.send_sync_until<Messages::UIProcessServer::OpenWebApp>(deadline, *web_app_id);
@@ -525,6 +541,11 @@ void BrowserProcess::accept_transport(NonnullOwnPtr<IPC::Transport> transport)
         if (this->on_open_web_app)
             this->on_open_web_app(web_app_id);
     };
+
+    client->on_activation_token = [this](String const& activation_token) {
+        if (this->on_activation_token)
+            this->on_activation_token(activation_token);
+    };
 }
 
 BrowserProcess::~BrowserProcess()
@@ -610,6 +631,12 @@ void UIProcessConnectionFromClient::open_web_app(String web_app_id)
 {
     if (on_open_web_app)
         on_open_web_app(web_app_id);
+}
+
+void UIProcessConnectionFromClient::set_activation_token(String activation_token)
+{
+    if (on_activation_token)
+        on_activation_token(activation_token);
 }
 
 }

@@ -338,6 +338,18 @@ void NotificationBackendFreedesktop::did_receive_signal(DBusMessage* message)
     if (!signal_is_from_the_daemon(message))
         return;
 
+    // NB: A daemon that implements version 1.2 of the specification sends the token for an action right before it.
+    if (dbus_message_is_signal(message, interface_name, "ActivationToken")) {
+        u32 daemon_id = 0;
+        char const* activation_token = nullptr;
+        if (!dbus_message_get_args(message, nullptr, DBUS_TYPE_UINT32, &daemon_id, DBUS_TYPE_STRING, &activation_token, DBUS_TYPE_INVALID))
+            return;
+        auto token = String::from_utf8(StringView { activation_token, strlen(activation_token) });
+        if (auto id = m_id_for_daemon_id.get(daemon_id); id.has_value() && !token.is_error() && on_activation_token)
+            on_activation_token(*id, token.value());
+        return;
+    }
+
     if (dbus_message_is_signal(message, interface_name, "ActionInvoked")) {
         u32 daemon_id = 0;
         char const* action = nullptr;

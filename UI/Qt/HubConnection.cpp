@@ -664,7 +664,7 @@ void HubConnection::media_session_update(Optional<Web::MediaSession::MediaSessio
         backend->update(state);
 }
 
-void HubConnection::notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon)
+void HubConnection::notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon, Optional<u64> view_id)
 {
     RefPtr<Gfx::Bitmap const> icon_bitmap;
     if (icon.has_value() && icon->is_valid())
@@ -676,6 +676,8 @@ void HubConnection::notification_show(u64 id, u64 page_id, Optional<u64> replace
         .data = move(data),
         .attribution = move(attribution),
         .icon = move(icon_bitmap),
+        .view_id = view_id,
+        .application = Application::the().notification_application(view_id),
     });
 }
 
@@ -954,12 +956,14 @@ void HubConnection::fetch_platform_features_description(Function<void(ByteString
 
 void HubConnection::app_open_new_tab(Vector<URL::URL> urls)
 {
+    auto activation = Application::the().activate_with_token();
     if (auto& application = Application::the(); application.on_new_tab)
         application.on_new_tab(urls);
 }
 
 void HubConnection::app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private)
 {
+    auto activation = Application::the().activate_with_token();
     if (auto& application = Application::the(); application.on_new_window)
         application.on_new_window(urls, is_private);
 }
@@ -967,6 +971,7 @@ void HubConnection::app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivat
 void HubConnection::app_open_web_app(String web_app_id)
 {
     auto& application = Application::the();
+    auto activation = application.activate_with_token();
     if (application.on_open_web_app) {
         application.on_open_web_app(web_app_id);
         return;
@@ -975,6 +980,11 @@ void HubConnection::app_open_web_app(String web_app_id)
     //     the profile. It opens a new window, as for a launch without URLs, so that the user sees that it arrived.
     if (application.on_new_window)
         application.on_new_window({}, WebView::IsPrivate::No);
+}
+
+void HubConnection::app_set_activation_token(String activation_token)
+{
+    Application::the().set_activation_token(move(activation_token));
 }
 
 void HubConnection::web_ui_opened(u64 web_ui_id, String host, WebView::IsPrivate is_private)

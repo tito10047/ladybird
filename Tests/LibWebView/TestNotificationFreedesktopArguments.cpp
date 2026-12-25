@@ -140,6 +140,18 @@ TEST_CASE(desktop_entry_names_the_application)
     EXPECT_EQ(entry->value.get<String>(), "org.ladybird.Ladybird"_string);
 }
 
+TEST_CASE(shows_as_the_application_of_the_notification)
+{
+    auto of_application = notification("t"_utf16, "b"_utf16);
+    of_application.application = NotificationApplication { .name = "Mail"_string, .desktop_entry = "com.example.Mail"_string };
+    auto arguments = build_notify_arguments(of_application, {}, 0);
+    EXPECT_EQ(arguments.app_name, "Mail"_string);
+    EXPECT_EQ(arguments.app_icon, "com.example.Mail"_string);
+    auto entry = hint(arguments, "desktop-entry"sv);
+    EXPECT(entry.has_value());
+    EXPECT_EQ(entry->value.get<String>(), "com.example.Mail"_string);
+}
+
 TEST_CASE(default_action_only_when_the_daemon_takes_actions)
 {
     EXPECT(build_notify_arguments(notification("t"_utf16, "b"_utf16), {}, 0).actions.is_empty());

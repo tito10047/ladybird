@@ -2504,8 +2504,37 @@ OwnPtr<WebView::NotificationBackend> Application::create_notification_backend()
 #endif
 }
 
+WebView::NotificationApplication Application::notification_application(Optional<u64> view_id) const
+{
+    if (view_id.has_value() && notification_application_for_view) {
+        if (auto application = notification_application_for_view(*view_id); application.has_value())
+            return application.release_value();
+    }
+    return {
+        .name = ak_string_from_qstring(QGuiApplication::applicationDisplayName()),
+        .desktop_entry = ak_string_from_qstring(QGuiApplication::desktopFileName()),
+    };
+}
+
+ScopeGuard<Function<void()>> Application::activate_with_token()
+{
+    // NB: Qt on Wayland activates the next window that it raises or shows with the token in XDG_ACTIVATION_TOKEN, and
+    //     unsets the variable then.
+    auto activation_token = exchange(m_activation_token, {});
+    if (!activation_token.has_value() || !QGuiApplication::platformName().startsWith(QStringLiteral("wayland")))
+        return { [] { } };
+    auto bytes = activation_token->bytes_as_string_view();
+    auto token = QByteArray { bytes.characters_without_null_termination(), static_cast<qsizetype>(bytes.length()) };
+    qputenv("XDG_ACTIVATION_TOKEN", token);
+    return { [token = move(token)] {
+        if (qgetenv("XDG_ACTIVATION_TOKEN") == token)
+            qunsetenv("XDG_ACTIVATION_TOKEN");
+    } };
+}
+
 void Application::focus_view_from_notification(u64 view_id)
 {
+    auto activation = activate_with_token();
     auto* view = RemoteView::find(view_id);
     if (!view)
         return;
@@ -3464,6 +3493,9 @@ WebView::NotificationBackend& Application::notification_backend()
     m_notification_backend->on_failed = [](u64 id) {
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_notification_failed(id);
+    };
+    m_notification_backend->on_activation_token = [this](u64, String const& activation_token) {
+        set_activation_token(activation_token);
     };
     m_notification_backend->on_clicked = [](u64 id) {
         if (auto* hub = HubConnection::the_if_connected())

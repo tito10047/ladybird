@@ -115,6 +115,7 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
         .data = move(data),
         .attribution = attribution_for_origin(origin),
         .icon = move(icon),
+        .view_id = page.view().view_id(),
     });
 }
 

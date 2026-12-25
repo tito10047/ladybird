@@ -20,6 +20,13 @@
 
 namespace WebView {
 
+// The application that a notification shows as, where the platform names one: its name, and the ID of its desktop entry
+// (without ".desktop"), which also names its icon.
+struct NotificationApplication {
+    String name;
+    String desktop_entry;
+};
+
 // A notification as a platform backend shows it: the page's fields, plus what the browser adds to them.
 struct PlatformNotification {
     // Names the notification for the life of the process; the backend reports every event by it.
@@ -32,6 +39,10 @@ struct PlatformNotification {
     // The origin the notification is shown as coming from. See attribution_for_origin().
     String attribution;
     RefPtr<Gfx::Bitmap const> icon;
+    // The view of the page, for the UI to tell which of its windows the notification comes from.
+    Optional<u64> view_id {};
+    // The application the notification shows as. Without one, a backend shows it as the browser.
+    Optional<NotificationApplication> application {};
 };
 
 // What a notification platform does for the browser. show() ends in on_shown() or on_failed() for its id, possibly
@@ -62,6 +73,9 @@ public:
     Function<void(u64 id)> on_shown;
     Function<void(u64 id)> on_failed;
     Function<void(u64 id)> on_clicked;
+    // Comes before on_clicked() where the platform hands over a token for the click, with which the browser may bring
+    // the notification's window to the front.
+    Function<void(u64 id, String const& activation_token)> on_activation_token;
     Function<void(u64 id, ByUser)> on_closed;
 };
 
