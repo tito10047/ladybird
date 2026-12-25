@@ -414,18 +414,23 @@ NewWindow BrowserProcess::window_for_handover(ReadonlySpan<ByteString> raw_urls,
     return new_window;
 }
 
-static BrowserProcess::Handover hand_over(UIProcessClient& client, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration timeout)
+static BrowserProcess::Handover hand_over(UIProcessClient& client, Vector<ByteString> const& raw_urls, NewWindow new_window, Optional<String> const& web_app_id, AK::Duration timeout)
 {
     auto deadline = MonotonicTime::now() + timeout;
     bool done = false;
-    switch (auto window = BrowserProcess::window_for_handover(raw_urls, new_window)) {
-    case NewWindow::Yes:
-    case NewWindow::Private:
-        done = client.send_sync_until<Messages::UIProcessServer::CreateNewWindow>(deadline, raw_urls, window == NewWindow::Private ? IsPrivate::Yes : IsPrivate::No);
-        break;
-    case NewWindow::No:
-        done = client.send_sync_until<Messages::UIProcessServer::CreateNewTab>(deadline, raw_urls);
-        break;
+    // NB: A launch for a web application hands over only the application. The UI decides which window shows it.
+    if (web_app_id.has_value()) {
+        done = client.send_sync_until<Messages::UIProcessServer::OpenWebApp>(deadline, *web_app_id);
+    } else {
+        switch (auto window = BrowserProcess::window_for_handover(raw_urls, new_window)) {
+        case NewWindow::Yes:
+        case NewWindow::Private:
+            done = client.send_sync_until<Messages::UIProcessServer::CreateNewWindow>(deadline, raw_urls, window == NewWindow::Private ? IsPrivate::Yes : IsPrivate::No);
+            break;
+        case NewWindow::No:
+            done = client.send_sync_until<Messages::UIProcessServer::CreateNewTab>(deadline, raw_urls);
+            break;
+        }
     }
     if (done)
         return BrowserProcess::Handover::Done;
@@ -451,7 +456,7 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(pid_t 
         return HandoverResult { process_is_gone(pid) ? Handover::BrowserIsGone : Handover::BrowserIsUnresponsive, pid };
 
     auto client = UIProcessClient::construct(TRY(IPC::Transport::create(move(transport_ports.value().receive_right), move(transport_ports.value().send_right))));
-    return HandoverResult { hand_over(*client, raw_urls, new_window, handover_timeout), pid };
+    return HandoverResult { hand_over(*client, raw_urls, new_window, m_web_app_id_to_hand_over, handover_timeout), pid };
 }
 #else
 ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout)
@@ -474,7 +479,7 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteSt
 
     auto transport = TRY(IPC::Transport::from_socket(socket.release_value()));
     auto client = UIProcessClient::construct(move(transport));
-    auto handover = hand_over(*client, raw_urls, new_window, handover_timeout);
+    auto handover = hand_over(*client, raw_urls, new_window, m_web_app_id_to_hand_over, handover_timeout);
     return HandoverResult { handover, browser_pid };
 }
 #endif
@@ -520,6 +525,11 @@ void BrowserProcess::accept_transport(NonnullOwnPtr<IPC::Transport> transport)
     client->on_new_window = [this](auto raw_urls, IsPrivate is_private) {
         if (this->on_new_window)
             this->on_new_window(raw_urls, is_private);
+    };
+
+    client->on_open_web_app = [this](String const& web_app_id) {
+        if (this->on_open_web_app)
+            this->on_open_web_app(web_app_id);
     };
 }
 
@@ -601,6 +611,12 @@ void UIProcessConnectionFromClient::create_new_window(Vector<ByteString> urls, I
 {
     if (on_new_window)
         on_new_window(urls.is_empty() ? Vector<URL::URL> {} : sanitize_urls(urls), is_private);
+}
+
+void UIProcessConnectionFromClient::open_web_app(String web_app_id)
+{
+    if (on_open_web_app)
+        on_open_web_app(web_app_id);
 }
 
 }

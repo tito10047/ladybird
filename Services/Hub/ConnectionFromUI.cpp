@@ -24,6 +24,9 @@ static ConnectionFromUI* s_the;
 ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
     : m_service(service)
 {
+    // Lienka: apart from the hooks below, so that upstream can add to them without conflicts.
+    Application::the().browser_process().on_open_web_app = [this](auto const& web_app_id) { send<Messages::HubClient::AppOpenWebApp>(web_app_id); };
+
     s_the = this;
 
     WebView::ExtensionTabs::set_ui_window_request_handler([this](auto const& request, auto on_done) {
@@ -71,6 +74,8 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
 
 ConnectionFromUI::~ConnectionFromUI()
 {
+    Application::the().browser_process().on_open_web_app = nullptr;
+
     WebView::ApplicationWebUI::set_callbacks({});
     Application::settings().on_persist = nullptr;
     Application::settings().on_private_host_settings_forgotten = nullptr;

@@ -344,6 +344,7 @@ struct Hub::InitialState {
     ByteString profile_identifier;
     ByteString profile_identity;
     bool profile_is_temporary;
+    Optional<String> web_app_id;
 }
 
 [ExistingCpp]
@@ -645,4 +646,6 @@ endpoint HubClient
     view_crash_report_saved(u64 view_id) =|
     view_performance_stats(u64 view_id, WebView::TabPerformanceStats stats) =|
     view_compositor_layers_change(u64 view_id, Compositing::CompositorLayersDescription layers) =|
+    // A launch for an installed web application, which the UI knows by its ID.
+    app_open_web_app(String web_app_id) =|
 }

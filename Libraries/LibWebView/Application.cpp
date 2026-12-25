@@ -544,6 +544,18 @@ void BrowserArguments::add_options(Core::ArgsParser& args_parser)
     });
     args_parser.add_option(new_window, "Force opening in a new window", "new-window", 'n');
     args_parser.add_option(private_window, "Make the window opened by --new-window private", "private");
+    args_parser.add_option(Core::ArgsParser::Option {
+        .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
+        .help_string = "Open the installed web application with this ID (lowercase ASCII letters and digits)",
+        .long_name = "app-id",
+        .value_name = "id",
+        .accept_value = [&](StringView value) {
+            if (value.is_empty() || value.length() > 64 || !all_of(value, [](char c) { return is_ascii_lower_alpha(c) || is_ascii_digit(c); }))
+                return false;
+            web_app_id = value;
+            return true;
+        },
+    });
 #if !defined(AK_OS_WINDOWS)
     // FIXME: Offer this on Windows as well, once an unresponsive browser can be ended there.
     args_parser.add_option(replace_browser_from_before, "End a browser that is running for the profile if it is unresponsive and started before this time, and start in its place", "replace-unresponsive-browser-from-before", 0, "unix-time-in-milliseconds");
@@ -719,6 +731,8 @@ ErrorOr<void> BrowserArguments::build_options(BrowserOptions& browser_options, R
     }
     if (profile_tool.has_value() && !profile_process.has_value())
         return Error::from_string_literal("--profile-tool requires --profile-process");
+    if (web_app_id.has_value() && (!raw_urls.is_empty() || new_window))
+        return Error::from_string_literal("--app-id cannot be combined with URLs or --new-window");
     if (profile_output.has_value() && selected_profile_tool != ProfileTool::CPU)
         return Error::from_string_literal("--profile-output requires --profile-tool cpu");
 
@@ -745,6 +759,7 @@ ErrorOr<void> BrowserArguments::build_options(BrowserOptions& browser_options, R
         .disable_sandbox = disable_sandbox ? DisableSandbox::Yes : DisableSandbox::No,
         .disable_zygote = disable_zygote ? DisableZygote::Yes : DisableZygote::No,
         .force_video_decoder_server = force_video_decoder_server ? ForceVideoDecoderServer::Yes : ForceVideoDecoderServer::No,
+        .web_app_id = web_app_id.map([](auto id) { return MUST(String::from_utf8(id)); }),
     };
 
     if (web_content_memory_limit_in_mebibytes.has_value()) {
@@ -840,6 +855,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     create_mach_port_server(profile_identity);
 
     m_browser_process = make<BrowserProcess>();
+    m_browser_process->set_web_app_id_to_hand_over(m_browser_options.web_app_id);
     if (coordinate_browser_process) {
         auto replace_from_before = parsed_arguments.replace_browser_from_before.map([](auto milliseconds) { return UnixDateTime::from_milliseconds_since_epoch(milliseconds); });
         auto disposition = TRY(m_browser_process->connect(m_browser_options.raw_urls, m_browser_options.new_window, profile().paths().runtime, profile_identity, ui_process_id(), replace_from_before));
@@ -887,6 +903,10 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         && !m_browser_options.webdriver_browser_endpoint.has_value() && m_browser_options.new_window != NewWindow::Private) {
         m_browser_options.urls = { URL::about_welcome() };
     }
+
+    // NB: A launch for a web application opens nothing but the application, which the UI opens.
+    if (m_browser_options.web_app_id.has_value())
+        m_browser_options.urls.clear();
 
     m_font_service = Gfx::FontService::create(m_browser_options.additional_font_directories);
 

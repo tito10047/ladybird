@@ -34,12 +34,14 @@ public:
 
     Function<void(Vector<URL::URL> const&)> on_new_tab;
     Function<void(Vector<URL::URL> const&, IsPrivate)> on_new_window;
+    Function<void(String const& web_app_id)> on_open_web_app;
 
 private:
     UIProcessConnectionFromClient(NonnullOwnPtr<IPC::Transport>, int client_id);
 
     virtual void create_new_tab(Vector<ByteString> urls) override;
     virtual void create_new_window(Vector<ByteString> urls, IsPrivate is_private) override;
+    virtual void open_web_app(String web_app_id) override;
 };
 
 class WEBVIEW_API BrowserProcess {
@@ -82,6 +84,10 @@ public:
 
     Function<void(Vector<URL::URL> const&)> on_new_tab;
     Function<void(Vector<URL::URL> const&, IsPrivate)> on_new_window;
+    // A launch for an installed web application, which the UI knows by its ID.
+    Function<void(String const& web_app_id)> on_open_web_app;
+    // A launch for an installed web application hands only the application over to a browser that runs already.
+    void set_web_app_id_to_hand_over(Optional<String> web_app_id) { m_web_app_id_to_hand_over = move(web_app_id); }
 
 private:
     void accept_transport(NonnullOwnPtr<IPC::Transport>);
@@ -105,6 +111,7 @@ private:
     ByteString m_ui_pid_path;
     ByteString m_socket_path;
     int m_next_client_id { 0 };
+    Optional<String> m_web_app_id_to_hand_over;
 };
 
 }
