@@ -249,6 +249,7 @@ set(SOURCES
     HTML/Navigator.cpp
     HTML/NavigatorBeacon.cpp
     HTML/Numbers.cpp
+    HTML/ObtainManifest.cpp
     HTML/OffscreenCanvas.cpp
     HTML/PageTransitionEvent.cpp
     HTML/Parser/HTMLEncodingDetection.cpp

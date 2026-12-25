@@ -306,6 +306,35 @@ void RemoteView::take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap
     }));
 }
 
+void RemoteView::request_manifest(Function<void(Optional<Web::HTML::FetchedManifest>)> callback)
+{
+    if (m_view_id == 0) {
+        Core::deferred_invoke([callback = move(callback)] { callback({}); });
+        return;
+    }
+    HubConnection::the().async_view_request_manifest(view_id(), m_replies.track([callback = move(callback)](IPC::ReplyOr<Optional<Web::HTML::FetchedManifest>> reply) mutable {
+        // A gone view has no manifest. Let its destructor finish first.
+        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
+            Core::deferred_invoke([callback = move(callback)] { callback({}); });
+        else
+            callback(reply.is_error() ? Optional<Web::HTML::FetchedManifest> {} : reply.release_value());
+    }));
+}
+
+void RemoteView::request_manifest_image_resource(URL::URL const& url, Gfx::IntSize size, Function<void(Optional<Gfx::ShareableBitmap>)> callback)
+{
+    if (m_view_id == 0) {
+        Core::deferred_invoke([callback = move(callback)] { callback({}); });
+        return;
+    }
+    HubConnection::the().async_view_request_manifest_image_resource(view_id(), url, size, m_replies.track([callback = move(callback)](IPC::ReplyOr<Optional<Gfx::ShareableBitmap>> reply) mutable {
+        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
+            Core::deferred_invoke([callback = move(callback)] { callback({}); });
+        else
+            callback(reply.is_error() ? Optional<Gfx::ShareableBitmap> {} : reply.release_value());
+    }));
+}
+
 void RemoteView::did_refresh_display(MonotonicTime refresh_time, AK::Duration refresh_interval)
 {
     if (auto* hub = HubConnection::the_if_connected(); hub && m_display_id.has_value())
