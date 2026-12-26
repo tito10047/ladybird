@@ -46,6 +46,7 @@ if (NOT LADYBIRD_ENABLE_UPDATE_CHECK)
     # Sparkle only installs the releases that the update check finds.
     set(LADYBIRD_ENABLE_SPARKLE OFF)
 endif()
+option(LADYBIRD_ENABLE_REPORT_SUBMISSION "Offer to send crash and website issue reports to Ladybird's report server" ON)
 option(LADYBIRD_GENERATE_DSYM "Generate dSYM bundles for binaries and libraries (macOS only)" OFF)
 option(LADYBIRD_GENERATE_SYMBOL_FILES "Build with debug info and write the symbols of the installed executables to separate files" OFF)
 option(LADYBIRD_BASELINE_CPU_TARGET "Use a common CPU baseline for portable binaries and ccache sharing" OFF)

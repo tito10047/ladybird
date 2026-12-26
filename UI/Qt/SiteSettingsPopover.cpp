@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWebView/ReportSubmission.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Menu.h>
@@ -351,13 +352,15 @@ SiteSettingsPopover::SiteSettingsPopover(QWidget* parent, WebView::Settings& set
 
     auto* blocked_links = new QHBoxLayout;
     blocked_links->setContentsMargins(4, 2, 4, 0);
-    auto* report_link = create_link(*m_blocked_page, "Report a broken site");
-    QObject::connect(report_link, &QPushButton::clicked, this, [this] {
-        close();
-        if (on_report_broken_site)
-            on_report_broken_site();
-    });
-    blocked_links->addWidget(report_link);
+    if constexpr (WebView::ReportSubmission::is_available()) {
+        auto* report_link = create_link(*m_blocked_page, "Report a broken site");
+        QObject::connect(report_link, &QPushButton::clicked, this, [this] {
+            close();
+            if (on_report_broken_site)
+                on_report_broken_site();
+        });
+        blocked_links->addWidget(report_link);
+    }
     blocked_links->addStretch(1);
     auto* filter_lists_link = create_link(*m_blocked_page, "Filter lists");
     QObject::connect(filter_lists_link, &QPushButton::clicked, this, [this] {

@@ -7,6 +7,7 @@
 #include <AK/AnyOf.h>
 #include <AK/HashMap.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/ReportSubmission.h>
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/URL.h>
@@ -209,8 +210,10 @@ static QMenu& create_page_context_menu(WebContentView& view, ContextMenuRequest 
         auto& view_source_action = add_view_action(*menu, *application.view_source_action(), view_id, [](RemoteView& view) { view.view_source(); });
         view_source_action.setEnabled(view.can_view_source());
     }
-    auto& report_website_issue_action = add_view_action(*menu, *application.report_website_issue_action(), view_id, [](RemoteView& view) { view.report_website_issue(); });
-    report_website_issue_action.setEnabled(view.can_report_website_issue());
+    if constexpr (WebView::ReportSubmission::is_available()) {
+        auto& report_website_issue_action = add_view_action(*menu, *application.report_website_issue_action(), view_id, [](RemoteView& view) { view.report_website_issue(); });
+        report_website_issue_action.setEnabled(view.can_report_website_issue());
+    }
     menu->addSeparator();
     if (is_about_page) {
         add_menu_action(*menu, "Take Screenshot…"sv, on_view(view_id, [](RemoteView& view) {

@@ -61,6 +61,8 @@ pub struct BrowserFacts {
     pub autoplay_is_forcibly_enabled: bool,
     pub content_blocker_lists_are_updating: bool,
     pub default_browser: DefaultBrowserStatus,
+    /// Whether this build sends crash reports, rather than only keeping them on this computer.
+    pub can_send_reports: bool,
 }
 
 #[repr(u8)]
@@ -762,6 +764,7 @@ fn settings_shown_on_page(settings: &Settings, browser: &Browser) -> Map<String,
 
     insert("defaultNewTabPageURL", DEFAULT_NEW_TAB_PAGE_URL.into());
     insert("saveFailed", settings.last_save_failed().into());
+    insert("canSendCrashReports", browser.facts.can_send_reports.into());
     match browser.facts.default_browser {
         DefaultBrowserStatus::Unknown => {}
         DefaultBrowserStatus::Unavailable => insert("defaultBrowser", "unavailable".into()),
