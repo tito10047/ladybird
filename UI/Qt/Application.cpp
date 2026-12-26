@@ -251,7 +251,8 @@ static void install_orca_scripts()
 
     auto orca_dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
         + QStringLiteral("/orca");
-    auto dest_dir = QDir(orca_dir + QStringLiteral("/orca-scripts/Ladybird"));
+    // NB: Orca picks the scripts by the name the application has on the accessibility bus.
+    auto dest_dir = QDir(orca_dir + QStringLiteral("/orca-scripts/") + QCoreApplication::applicationName());
 
     if (!dest_dir.exists())
         dest_dir.mkpath(QStringLiteral("."));
@@ -1256,17 +1257,24 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     // (and therefore our WebContentViewAccessible) normally. Firefox's toolkit/xre/nsAppRunner.cpp does the same.
     qputenv("NO_AT_BRIDGE", "1");
 #endif
+    // NB: An application that embeds Ladybird may name itself before it creates us. Once the QApplication exists, an
+    //     unset name reads as the executable's name, so this is the last moment to tell the two apart.
+    auto application_name_is_set = !QCoreApplication::applicationName().isEmpty();
     m_application = make<LadybirdQApplication>(arguments);
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
-    QCoreApplication::setApplicationName(QStringLiteral("Ladybird"));
+    if (!application_name_is_set)
+        QCoreApplication::setApplicationName(QStringLiteral("Ladybird"));
     WebView::set_ui_toolkit_for_reports("Qt"_string, MUST(String::from_utf8(StringView { qVersion(), strlen(qVersion()) })), ak_string_from_qstring(QGuiApplication::platformName()));
 #if defined(AK_OS_MACOS)
     // NB: Qt owns its converters, and deletes them along with the QApplication.
     new PNGMimeConverter;
 #endif
 #if defined(AK_OS_LINUX)
-    QGuiApplication::setDesktopFileName(QStringLiteral("org.ladybird.Ladybird"));
+    // NB: The default browser setting and the external URL handlers find our desktop entry by this name, so an
+    //     embedder that names its own entry keeps it.
+    if (QGuiApplication::desktopFileName().isEmpty())
+        QGuiApplication::setDesktopFileName(QStringLiteral("org.ladybird.Ladybird"));
     Ladybird::clip_translucent_windows_that_cannot_blend();
 #endif
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
