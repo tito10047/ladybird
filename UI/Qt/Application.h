@@ -142,6 +142,11 @@ public:
     // When set, opens such pages in place of the browser windows' tabs, for a UI that shows its pages in windows of
     // its own.
     Function<void(NewPageRequest)> on_new_page_request;
+    // For the extensions' toolbar buttons, popups and keyboard shortcuts in windows of a UI of its own, which are not
+    // browser windows: what changed, and a popup for a tab that no browser window shows, which returns whether it opened.
+    Function<void()> on_extension_actions_changed;
+    Function<void()> on_extension_shortcuts_changed;
+    Function<bool(RemoteView const& owner_view, u64 popup_view_id, String const& extension_id, Gfx::IntSize page_size)> open_extension_popup;
 
     static WebView::Settings& settings() { return *s_the->m_settings; }
     // Windows can be shown before the settings are known, as the one that asks about an unresponsive browser.
