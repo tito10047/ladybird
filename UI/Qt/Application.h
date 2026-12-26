@@ -116,6 +116,9 @@ public:
     // view has a window of. Without this, or where it gives nothing, it shows as this application, by its desktop entry
     // and its name.
     Function<Optional<WebView::NotificationApplication>(u64 view_id)> notification_application_for_view;
+    // Makes the backend of the system media controls on a platform that has none here (such as Linux, where the UI may
+    // publish media sessions over MPRIS). Its actions go to the Hub as those of the platform's own backend do.
+    Function<OwnPtr<WebView::MediaSessionPlatformBackend>()> media_session_platform_backend_factory;
     WebView::NotificationApplication notification_application(Optional<u64> view_id) const;
 
     // The desktop handed over a token for what the user did, such as a click on a notification or a launch that came to
