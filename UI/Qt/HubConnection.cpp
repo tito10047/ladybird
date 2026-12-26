@@ -553,6 +553,8 @@ void HubConnection::extension_shortcuts_changed(Vector<String> shortcuts, Vector
         if (auto* window = as_if<BrowserWindow>(widget))
             window->update_extension_shortcuts();
     }
+    if (auto& hook = Application::the().on_extension_shortcuts_changed)
+        hook();
 }
 
 void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions)
@@ -564,6 +566,8 @@ void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actio
             window->update_extension_side_panel_header();
         }
     }
+    if (auto& hook = Application::the().on_extension_actions_changed)
+        hook();
 }
 
 static ExtensionSidePanel* extension_side_panel(u64 view_id)
@@ -607,7 +611,9 @@ void HubConnection::extension_popup_open(u64 view_id, u64 owner_view_id, String 
     auto* window = Application::the().window_of_view(owner_view_id);
     auto* tab = window ? window->current_tab() : nullptr;
     if (!owner_view || !tab || !tab->is_loaded() || &tab->view() != owner_view) {
-        async_extension_popup_dismissed(view_id);
+        auto& open_elsewhere = Application::the().open_extension_popup;
+        if (!owner_view || !open_elsewhere || !open_elsewhere(*owner_view, view_id, extension_id, size))
+            async_extension_popup_dismissed(view_id);
         return;
     }
 
