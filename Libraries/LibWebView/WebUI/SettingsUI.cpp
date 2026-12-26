@@ -19,6 +19,7 @@
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/Passkeys.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/ReportSubmission.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/StringFFI.h>
 #include <LibWebView/ViewImplementation.h>
@@ -114,6 +115,7 @@ void SettingsUI::receive_event(FFI::SettingsPageEvent const& event)
         .autoplay_is_forcibly_enabled = Application::web_content_options().enable_autoplay == EnableAutoplay::Yes,
         .content_blocker_lists_are_updating = application.content_blocker_list_update_in_progress(),
         .default_browser = static_cast<FFI::DefaultBrowserStatus>(application.default_browser().status()),
+        .can_send_reports = ReportSubmission::is_available(),
     };
     auto& settings = Application::settings();
     Vector<FFI::ListUpdateTime> update_times;

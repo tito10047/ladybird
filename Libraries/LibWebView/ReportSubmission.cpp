@@ -244,6 +244,12 @@ bool ReportSubmission::is_report_server_url(URL::URL const& url)
 void ReportSubmission::post(StringView path, StringView activity, StringView content_type, ByteString body,
     Optional<ProofOfWork> proof, Function<void(ByteString)> on_success)
 {
+    // Every request to the report server goes through here, so a build without report submission never sends one.
+    if constexpr (!is_available()) {
+        fail("This build does not send reports."_string, ShouldRetry::No);
+        return;
+    }
+
     auto url = report_server_url(path);
     if (!url.has_value()) {
         fail("Invalid report server configuration."_string, ShouldRetry::No);

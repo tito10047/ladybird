@@ -2319,6 +2319,14 @@ void WebContentView::show_crash_report_review()
     if (!report_name.has_value())
         return;
 
+    // A build that doesn't send reports has nothing to review: the screen keeps its Reload button, and says where the
+    // report went.
+    if constexpr (!WebView::ReportSubmission::is_available()) {
+        auto message = crash_overlay_is_for_memory_limit() ? tr("This page used too much memory, so it was stopped.") : crash_screen_message();
+        m_crash_overlay_message->setText(tr("%1 A crash report was saved on this computer.").arg(message));
+        return;
+    }
+
     m_crash_report_review = new CrashReportReviewWidget(tr("Reload page"), m_crash_report_container);
     if (auto result = m_crash_report_review->open_report(*report_name, crash_report_website()); result.is_error()) {
         warnln("Could not open crash report {}: {}", *report_name, result.error());

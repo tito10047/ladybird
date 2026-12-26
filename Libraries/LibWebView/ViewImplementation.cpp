@@ -59,6 +59,7 @@
 #include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/ReportSubmission.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/RequestServerSiteBindings.h>
 #include <LibWebView/SessionHistory.h>
@@ -3118,9 +3119,13 @@ void ViewImplementation::did_start_showing_page_source()
     did_change_state();
 }
 
-// Only a website the page is showing can be reported, so not a browser page or a page that crashed.
+// Only a website the page is showing can be reported, so not a browser page or a page that crashed, and only by a build
+// that sends reports.
 bool ViewImplementation::can_report_website_issue() const
 {
+    if constexpr (!ReportSubmission::is_available())
+        return false;
+
     auto url = this->url();
     return (url.scheme() == "http"sv || url.scheme() == "https"sv) && !crash_overlay_active();
 }

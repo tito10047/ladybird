@@ -250,6 +250,15 @@
                 font-size: 11px;
                 white-space: pre-wrap;
             }
+
+            /* A build that doesn't send reports only keeps them, to look at and delete. */
+            body.local-only #send-all,
+            body.local-only .report-send,
+            body.local-only .report-note,
+            body.local-only .report-websites,
+            body.local-only .report-status {
+                display: none;
+            }
         </style>
     </head>
     <body>
@@ -292,7 +301,9 @@
                     <pre class="report-text hidden"></pre>
                     <div class="report-footer">
                         <span class="report-included">
-                            Crash details, Ladybird version and the kind of system it runs on.
+                            <span class="report-included-text">
+                                Crash details, Ladybird version and the kind of system it runs on.
+                            </span>
                             <button class="report-show link-button">Show report</button>
                         </span>
                         <button class="link-button report-delete">Delete</button>
@@ -310,6 +321,9 @@
             const deleteAllButton = document.querySelector("#delete-all");
             const sendAllButton = document.querySelector("#send-all");
             const template = document.querySelector("#report-template");
+
+            // Whether this build sends reports; one that doesn't keeps them on this computer only.
+            let canSendReports = true;
 
             // The cards outlive each update of the list, so what was typed into one or opened on it stays.
             const cards = new Map();
@@ -451,6 +465,10 @@
 
             function updateCard(card, group) {
                 card.querySelector(".report-name").textContent = group.process;
+                if (!canSendReports) {
+                    card.querySelector(".report-included-text").textContent =
+                        "Saved on this computer. This build doesn’t send crash reports.";
+                }
                 card.querySelector(".report-when").textContent = describeGroup(group);
 
                 // Only the latest report of a group is shown, so say what stands behind it.
@@ -497,7 +515,8 @@
 
                 const reportCount = groups.reduce((count, group) => count + group.names.length, 0);
                 const allSending = groups.every(group => group.isSending);
-                countElement.textContent = reportCount > 0 ? `${reportCount} not sent` : "";
+                const countLabel = canSendReports ? "not sent" : "saved";
+                countElement.textContent = reportCount > 0 ? `${reportCount} ${countLabel}` : "";
                 actionsElement.classList.toggle("hidden", reportCount === 0);
                 emptyElement.classList.toggle("hidden", reportCount > 0);
                 deleteAllButton.disabled = allSending;
@@ -521,7 +540,10 @@
             });
 
             document.addEventListener("WebUIMessage", event => {
-                if (event.detail.name === "loadReports") {
+                if (event.detail.name === "canSendReports") {
+                    canSendReports = event.detail.data;
+                    document.body.classList.toggle("local-only", !canSendReports);
+                } else if (event.detail.name === "loadReports") {
                     groups = event.detail.data;
                     render();
                 } else if (event.detail.name === "showReport") {

@@ -62,6 +62,17 @@ public:
         Vector<Attachment> attachments;
     };
 
+    // Whether this build sends reports. One built without (LADYBIRD_ENABLE_REPORT_SUBMISSION=OFF) keeps its crash reports
+    // on this computer only: it offers no way to send one, and a submission fails before anything is posted.
+    static constexpr bool is_available()
+    {
+#if defined(LADYBIRD_HAS_REPORT_SUBMISSION)
+        return true;
+#else
+        return false;
+#endif
+    }
+
     static NonnullRefPtr<ReportSubmission> create(Payload);
 
     struct PostResponse {

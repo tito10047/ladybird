@@ -697,6 +697,7 @@ impl TestPage {
                 autoplay_is_forcibly_enabled: false,
                 content_blocker_lists_are_updating: false,
                 default_browser: DefaultBrowserStatus::Unknown,
+                can_send_reports: true,
             },
             directory,
         }
@@ -741,6 +742,7 @@ fn a_page_gets_the_settings_and_then_only_what_changed() {
     assert_eq!(messages[0][0], "loadSettings");
     assert_eq!(shown["defaultNewTabPageURL"], "about:newtab");
     assert_eq!(shown["saveFailed"], false);
+    assert_eq!(shown["canSendCrashReports"], true);
     assert_eq!(shown["contentBlockerLists"][0]["lastUpdatedAt"], json!(null));
     assert_eq!(shown["siteSettings"]["autoplay"], shown["autoplay"]);
     assert!(shown.get("defaultBrowser").is_none() && shown.get("lastOpenDirectory").is_none());

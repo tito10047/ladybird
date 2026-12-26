@@ -7,6 +7,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <LibWebView/CrashReportStore.h>
+#include <LibWebView/ReportSubmission.h>
 #include <LibWebView/StringFFI.h>
 #include <LibWebView/WebUI/CrashReportsUI.h>
 
@@ -23,9 +24,11 @@ void CrashReportsUI::register_interfaces()
     register_interface("loadReports"sv, [this](auto const&) {
         load_reports();
     });
-    register_interface("sendReports"sv, [this](auto const& data) {
-        send_reports(data);
-    });
+    if constexpr (ReportSubmission::is_available()) {
+        register_interface("sendReports"sv, [this](auto const& data) {
+            send_reports(data);
+        });
+    }
     register_interface("deleteReports"sv, [this](auto const& data) {
         delete_reports(data);
     });
@@ -98,6 +101,8 @@ void CrashReportsUI::load_reports()
 
     String rows;
     FFI::webview_crash_report_list_rows(m_list, reports.data(), reports.size(), &rows, set_string);
+    // A build that doesn't send reports lists them to look at and delete only.
+    async_send_message("canSendReports"sv, JsonValue { ReportSubmission::is_available() });
     async_send_message("loadReports"sv, MUST(JsonValue::from_string(rows)));
 }
 

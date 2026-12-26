@@ -11,6 +11,7 @@
 #include <LibWebCommon/CSS/PreferredMotion.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/CrashReportOutbox.h>
+#include <LibWebView/ReportSubmission.h>
 #include <LibWebView/UserAgent.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
@@ -801,9 +802,11 @@ void Application::create_help_actions()
         }
     };
 
+    // NB: A build that doesn't send reports keeps the action, which others trigger, but doesn't show it.
     m_report_website_issue_action = add_menu_action(*send_feedback_menu, "Report Website Issue…"sv, on_active_view([](auto& view) {
         view.report_website_issue();
     }));
+    m_report_website_issue_action->setVisible(WebView::ReportSubmission::is_available());
     add_menu_action(*send_feedback_menu, "Report a Bug…"sv, [this, open_feedback_page]() {
         open_feedback_page(new_bug_report_url());
     });
