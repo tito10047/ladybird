@@ -650,4 +650,6 @@ endpoint HubClient
     app_open_web_app(String web_app_id) =|
     // The token that the desktop gave a launch that was handed over, right before what the launch opens.
     app_set_activation_token(String activation_token) =|
+    // The view whose page's media session media_session_update() tells of, before its state.
+    media_session_view_update(Optional<u64> view_id) =|
 }

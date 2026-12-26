@@ -79,6 +79,7 @@ private:
     virtual void app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private) override;
     virtual void app_open_web_app(String web_app_id) override;
     virtual void app_set_activation_token(String activation_token) override;
+    virtual void media_session_view_update(Optional<u64> view_id) override;
     virtual void pip_open(u64 view_id, u64 owner_view_id, Gfx::IntSize video_size) override;
     virtual void pip_hide(u64 view_id) override;
     virtual void pip_set_video_size(u64 view_id, Gfx::IntSize video_size) override;

@@ -53,8 +53,10 @@ void MediaSessionCoordinator::set_fallback_title(u64 view_id, String const& titl
 void MediaSessionCoordinator::set_platform_backend(OwnPtr<MediaSessionPlatformBackend> backend)
 {
     m_backend = move(backend);
-    if (m_backend)
+    if (m_backend) {
+        m_backend->update_view(m_now_playing_view_id);
         m_backend->update(m_now_playing_state);
+    }
 }
 
 bool same_artwork(RefPtr<Gfx::Bitmap const> const& a, RefPtr<Gfx::Bitmap const> const& b)
@@ -109,6 +111,16 @@ NowPlayingState MediaSessionCoordinator::now_playing_state_for(SourceState const
 void MediaSessionCoordinator::publish()
 {
     auto const* selected = select_source({});
+
+    // Another view may show the same state (the published state doesn't change then).
+    Optional<u64> view_id;
+    if (selected)
+        view_id = selected->source.view_id;
+    if (view_id != m_now_playing_view_id) {
+        m_now_playing_view_id = view_id;
+        if (m_backend)
+            m_backend->update_view(view_id);
+    }
 
     Optional<NowPlayingState> state;
     if (selected)
