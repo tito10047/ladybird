@@ -102,6 +102,12 @@ void MediaSessionPlatformBackendInUI::update(Optional<WebView::NowPlayingState> 
         ui->send<Messages::HubClient::MediaSessionUpdate>(state);
 }
 
+void MediaSessionPlatformBackendInUI::update_view(Optional<u64> view_id)
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->send<Messages::HubClient::MediaSessionViewUpdate>(view_id);
+}
+
 static NotificationBackendInUI* s_notification_backend;
 
 NotificationBackendInUI::NotificationBackendInUI()

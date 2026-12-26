@@ -670,6 +670,12 @@ void HubConnection::media_session_update(Optional<Web::MediaSession::MediaSessio
         backend->update(state);
 }
 
+void HubConnection::media_session_view_update(Optional<u64> view_id)
+{
+    if (auto* backend = Application::the().media_session_platform_backend())
+        backend->update_view(view_id);
+}
+
 void HubConnection::notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon, Optional<u64> view_id)
 {
     RefPtr<Gfx::Bitmap const> icon_bitmap;

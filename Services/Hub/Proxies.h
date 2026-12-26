@@ -63,6 +63,7 @@ private:
 class MediaSessionPlatformBackendInUI final : public WebView::MediaSessionPlatformBackend {
 public:
     virtual void update(Optional<WebView::NowPlayingState> const&) override;
+    virtual void update_view(Optional<u64> view_id) override;
 };
 
 class NotificationBackendInUI final : public WebView::NotificationBackend {

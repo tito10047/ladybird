@@ -33,6 +33,9 @@ public:
 
     virtual ~MediaSessionPlatformBackend() = default;
     virtual void update(Optional<NowPlayingState> const&) = 0;
+    // The view whose page's media session the state is of, before its state; none without one. A platform's controls
+    // may bring it to the front.
+    virtual void update_view(Optional<u64>) { }
 
     Function<void(Web::Bindings::MediaSessionAction, Optional<double>, Optional<double>, Optional<bool>)> on_action;
 };
@@ -69,6 +72,7 @@ private:
     u64 m_activation_sequence { 0 };
     Optional<NowPlayingState> m_now_playing_state;
     OwnPtr<MediaSessionPlatformBackend> m_backend;
+    Optional<u64> m_now_playing_view_id;
 };
 
 }

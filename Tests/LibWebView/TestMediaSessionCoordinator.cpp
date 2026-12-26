@@ -458,3 +458,43 @@ TEST_CASE(media_session_position_and_supported_action_changes_are_published)
     fixture.coordinator.handle_action(MediaSessionAction::Play);
     EXPECT_EQ(actions, 1u);
 }
+
+class ViewRecordingBackend final : public WebView::MediaSessionPlatformBackend {
+public:
+    explicit ViewRecordingBackend(Vector<Optional<u64>>& views)
+        : m_views(views)
+    {
+    }
+
+    virtual void update(Optional<NowPlayingState> const&) override { }
+    virtual void update_view(Optional<u64> view_id) override { m_views.append(view_id); }
+
+private:
+    Vector<Optional<u64>>& m_views;
+};
+
+TEST_CASE(media_session_view_follows_the_selected_source)
+{
+    Vector<Optional<u64>> views;
+    WebView::MediaSessionCoordinator coordinator;
+    auto state = playing_state("same track"_string);
+    coordinator.update(source_a, state, {});
+    coordinator.set_platform_backend(make<ViewRecordingBackend>(views));
+    EXPECT_EQ(views.size(), 1u);
+    EXPECT_EQ(views.last().value_or(0), source_a.view_id);
+
+    coordinator.update(source_a, state, {});
+    EXPECT_EQ(views.size(), 1u);
+
+    coordinator.update(source_b, state, {});
+    EXPECT_EQ(views.size(), 2u);
+    EXPECT_EQ(views.last().value_or(0), source_b.view_id);
+
+    coordinator.remove_view(source_b.view_id);
+    EXPECT_EQ(views.size(), 3u);
+    EXPECT_EQ(views.last().value_or(0), source_a.view_id);
+
+    coordinator.remove(source_a);
+    EXPECT_EQ(views.size(), 4u);
+    EXPECT(!views.last().has_value());
+}
