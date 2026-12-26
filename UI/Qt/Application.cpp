@@ -2473,6 +2473,8 @@ OwnPtr<WebView::MediaSessionPlatformBackend> Application::create_media_session_p
     }
     backend = windows_backend.release_value();
 #endif
+    if (!backend && media_session_platform_backend_factory)
+        backend = media_session_platform_backend_factory();
     if (!backend)
         return {};
     backend->on_action = [](Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) {
