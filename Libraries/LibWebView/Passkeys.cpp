@@ -34,7 +34,7 @@
 
 namespace WebView {
 
-#if !defined(AK_OS_MACOS) && !defined(AK_OS_LINUX)
+#if !defined(AK_OS_MACOS) && !(defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID))
 // FIXME: Reach the security keys through the platform of the other systems.
 Vector<NonnullOwnPtr<FidoHIDDevice>> FidoHIDDevice::open_new_devices(HashTable<u64> const&)
 {
@@ -496,7 +496,7 @@ static void run_on_thread(void* job, void (*work)(void*), void (*on_done)(void*)
     thread->detach();
 }
 
-#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
+#if defined(AK_OS_MACOS) || (defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID))
 static constexpr bool can_reach_security_keys = true;
 #else
 static constexpr bool can_reach_security_keys = false;
