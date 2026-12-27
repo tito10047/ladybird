@@ -17,8 +17,12 @@
 #include <LibIPC/Encoder.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
+#include <LibURL/Parser.h>
 #include <LibWebCommon/Loader/UserAgent.h>
+#include <LibWebCommon/StorageAPI/StorageKey.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/CookieJar.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionActions.h>
@@ -27,16 +31,24 @@
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
+#include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/IndexedDBStore.h>
 #include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/ReportSubmission.h>
+#include <LibWebView/RequestServerManager.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
+#include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/Settings.h>
+#include <LibWebView/StorageJar.h>
 #include <LibWebView/TabPerformanceMonitor.h>
 #include <LibWebView/UIRequestSession.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/UpdateCheck.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebCompatReport.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebUI/ApplicationWebUI.h>
@@ -858,6 +870,105 @@ void hub_view_dump_gc_graph(View* view)
     warnln("\033[33;1mDumped GC graph into {}\033[0m", gc_graph_path.value());
     if (auto source_dir = Core::Environment::get("LADYBIRD_SOURCE_DIR"sv); source_dir.has_value())
         warnln("\033[33;1mGC graph explorer: file://{}/Meta/gc-heap-explorer.html?script=file://{}\033[0m", *source_dir, gc_graph_path.value());
+}
+
+// NB: Storage keys are serialized origins, all of them ASCII; this range holds every one.
+static constexpr auto all_storage_keys_first = ""sv;
+static constexpr auto all_storage_keys_end = "\x7f"sv;
+
+static Vector<String> to_vector(HashTable<String> const& strings)
+{
+    Vector<String> vector;
+    vector.ensure_capacity(strings.size());
+    for (auto const& string : strings)
+        vector.unchecked_append(string);
+    return vector;
+}
+
+static void for_each_browsing_session(Function<void(WebView::BrowsingSession&)> const& callback)
+{
+    callback(WebView::Application::default_session());
+    if (auto private_session = WebView::Application::private_session_if_open())
+        callback(*private_session);
+}
+
+void hub_site_data_origins(void* reply)
+{
+    auto first = MUST(String::from_utf8(all_storage_keys_first));
+    auto end = MUST(String::from_utf8(all_storage_keys_end));
+    HashTable<String> origins;
+    HashTable<String> cookie_domains;
+    HashTable<String> cookie_partitions;
+    for_each_browsing_session([&](WebView::BrowsingSession& session) {
+        auto add_origins = [&](Vector<String> const& storage_keys) {
+            for (auto const& storage_key : storage_keys)
+                origins.set(storage_key);
+        };
+        add_origins(session.storage_jar->storage_keys_in_range(first, end));
+        if (session.file_system_store)
+            add_origins(session.file_system_store->storage_keys_in_range(first, end));
+        if (session.indexed_db_store)
+            add_origins(session.indexed_db_store->storage_keys_in_range(first, end));
+        if (session.service_worker_store)
+            add_origins(session.service_worker_store->storage_keys_in_range(first, end));
+        for (auto const& cookie : session.cookie_jar->get_all_cookies()) {
+            cookie_domains.set(cookie.domain);
+            if (!cookie.partition_key.is_empty())
+                cookie_partitions.set(cookie.partition_key.to_utf8());
+        }
+    });
+    respond(reply, to_vector(origins), to_vector(cookie_domains), to_vector(cookie_partitions));
+}
+
+// NB: As WebView::Application::clear_site_data_of_forgotten_extensions(), for the items that the UI chose.
+void hub_clear_site_data_of(Arguments::ClearSiteDataOf& arguments)
+{
+    HashTable<String> cookie_domains;
+    for (auto const& domain : arguments.cookie_domains)
+        cookie_domains.set(domain);
+    HashTable<String> cookie_partitions;
+    for (auto const& partition : arguments.cookie_partitions)
+        cookie_partitions.set(partition);
+
+    Vector<Web::StorageAPI::StorageKey> storage_keys;
+    for (auto const& origin : arguments.origins) {
+        auto url = URL::Parser::basic_parse(origin);
+        if (!url.has_value() || url->origin().is_opaque())
+            continue;
+        storage_keys.append(Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(url->origin()));
+    }
+
+    for_each_browsing_session([&](WebView::BrowsingSession& session) {
+        if (!cookie_domains.is_empty() || !cookie_partitions.is_empty()) {
+            for (auto const& cookie : session.cookie_jar->get_all_cookies()) {
+                auto partition = cookie.partition_key.is_empty() ? String {} : cookie.partition_key.to_utf8();
+                if (!cookie_domains.contains(cookie.domain) && (partition.is_empty() || !cookie_partitions.contains(partition)))
+                    continue;
+                session.cookie_jar->delete_cookie({ .name = cookie.name, .domain = cookie.domain, .host_only = cookie.host_only, .path = cookie.path, .partition_key = cookie.partition_key });
+            }
+        }
+        for (auto const& storage_key : storage_keys) {
+            auto storage_key_string = storage_key.to_string();
+            session.storage_jar->clear_storage_key(Web::StorageAPI::StorageEndpointType::LocalStorage, storage_key_string);
+            if (auto& store = session.file_system_store)
+                store->clear_storage_key(storage_key_string);
+            WebView::IndexedDBRegistry::the().clear_site_data_of(session, storage_key_string);
+            session.service_worker_registry->clear_site_data_of(storage_key);
+        }
+    });
+
+    for (auto const& site : arguments.cache_sites)
+        WebView::Application::request_server_manager().clear_cache_of_site(Utf16String::from_utf8(site));
+
+    if (storage_keys.is_empty())
+        return;
+    WebView::ViewImplementation::for_each_view([&](WebView::ViewImplementation& view) {
+        if (!view.has_traversable())
+            return IterationDecision::Continue;
+        for (auto const& storage_key : storage_keys)
+            view.traversable().session_storage().clear_storage_key(Web::StorageAPI::StorageEndpointType::SessionStorage, storage_key.to_string());
+        return IterationDecision::Continue;
+    });
 }
 
 }

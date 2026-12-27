@@ -535,6 +535,14 @@ impl Handler for Rc<Service> {
         page_host_create => PageHostCreate,
         page_host_destroy => PageHostDestroy,
         page_host_begin_synchronized_resize => PageHostBeginSynchronizedResize,
+        clear_site_data_of => ClearSiteDataOf,
+    }
+
+    fn site_data_origins(
+        &mut self,
+        message: messages::SiteDataOrigins,
+    ) -> Result<messages::SiteDataOriginsResponse, Misbehavior> {
+        Ok(message.apply())
     }
 
     view_commands! { find {
