@@ -13,10 +13,38 @@ set(ladybird_helper_processes
     WebRTCClient
 )
 
+# Android does not let an application run executables of its own. Its helpers are libraries, which services of the
+# application load in processes of their own (UI/Android). These are the helpers that have a service so far.
+if (ANDROID)
+    set(ladybird_helper_processes
+        Compositor
+        ImageDecoder
+        RequestServer
+        WebContent
+    )
+endif()
+
 # Names the frames of crash reports in libraries that only a helper loaded. Only Linux records the files to read.
 if (LINUX)
     list(APPEND ladybird_helper_processes CrashSymbolizer)
 endif()
+
+# Declares the target of a helper process, which is an executable everywhere but on Android (see above). There, the
+# library gets the entry point that its service calls.
+function(ladybird_helper_process_executable target)
+    if (ANDROID)
+        add_library(${target} SHARED ${ARGN})
+        target_sources(${target} PRIVATE
+            "${LADYBIRD_SOURCE_DIR}/UI/Android/ladybird/src/main/cpp/HelperServiceMain.cpp"
+            "${LADYBIRD_SOURCE_DIR}/UI/Android/ladybird/src/main/cpp/JNIHelpers.cpp"
+        )
+        target_link_libraries(${target} PRIVATE LibCore LibMain LibSandbox log)
+        # The service only calls the entry point. Keep the rest, with the static libraries from vcpkg, to the library.
+        target_link_options(${target} PRIVATE "LINKER:--exclude-libs,ALL")
+    else()
+        add_executable(${target} ${ARGN})
+    endif()
+endfunction()
 
 # Kills the helpers when the Browser is gone, which the kernel cannot do on macOS.
 if (APPLE)

@@ -31,9 +31,9 @@ target_link_libraries(webcontentservice PUBLIC LibCompositing LibCore LibCrypto 
 target_link_libraries(webcontentservice PRIVATE OpenSSL::Crypto OpenSSL::SSL)
 target_compile_options(webcontentservice PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wexit-time-destructors>)
 
-add_executable(WebContent main.cpp)
+ladybird_helper_process_executable(WebContent main.cpp)
 
-if (LINUX)
+if (LINUX OR ANDROID)
     target_sources(WebContent PRIVATE ../RendererSandboxLinux.cpp)
 elseif (APPLE)
     target_sources(WebContent PRIVATE ../RendererSandboxMacOS.cpp)
