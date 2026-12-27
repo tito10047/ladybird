@@ -448,14 +448,24 @@ endif()
 
 # Compile-time parser for the four user-agent style sheets, emitting static Rust tables into the build directory
 # so renderer processes share them in read-only library pages without parsing at startup.
-build_rust_binary(
-    MANIFEST_PATH Rust/ua_stylesheet_compiler/Cargo.toml
-    CRATE_NAME ua_stylesheet_compiler
-    BINARY_NAME ua_stylesheet_compiler
-    OUTPUT_PATH_VAR UA_STYLESHEET_COMPILER_BINARY
-    # The host provides only the C++ symbols needed for parsing the user agent sheets.
-    WITHOUT_UNREACHED_CXX_SYMBOLS
-)
+# A build for another system cannot run the compiler that it builds, and takes the one of a build for the build machine
+# from the same sources.
+if (CMAKE_CROSSCOMPILING)
+    set(LADYBIRD_HOST_UA_STYLESHEET_COMPILER "" CACHE FILEPATH "The ua_stylesheet_compiler of a build for the build machine")
+    if (NOT EXISTS "${LADYBIRD_HOST_UA_STYLESHEET_COMPILER}")
+        message(FATAL_ERROR "A cross build needs LADYBIRD_HOST_UA_STYLESHEET_COMPILER, from a build for the build machine")
+    endif()
+    set(UA_STYLESHEET_COMPILER_BINARY "${LADYBIRD_HOST_UA_STYLESHEET_COMPILER}")
+else()
+    build_rust_binary(
+        MANIFEST_PATH Rust/ua_stylesheet_compiler/Cargo.toml
+        CRATE_NAME ua_stylesheet_compiler
+        BINARY_NAME ua_stylesheet_compiler
+        OUTPUT_PATH_VAR UA_STYLESHEET_COMPILER_BINARY
+        # The host provides only the C++ symbols needed for parsing the user agent sheets.
+        WITHOUT_UNREACHED_CXX_SYMBOLS
+    )
+endif()
 set(PREPARSED_UA_STYLESHEETS_RS "${CMAKE_CURRENT_BINARY_DIR}/CSS/PreparsedUserAgentStyleSheets.rs")
 add_custom_command(
     OUTPUT "${PREPARSED_UA_STYLESHEETS_RS}"
