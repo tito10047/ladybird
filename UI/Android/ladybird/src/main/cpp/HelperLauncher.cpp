@@ -60,15 +60,23 @@ public:
         auto string_class = env->FindClass("java/lang/String");
         ScopeGuard delete_string_class = [&] { env->DeleteLocalRef(string_class); };
 
+        // Null, with the exception cleared, if Java could not make the array.
         auto make_string_array = [&](Vector<ByteString> const& strings) -> jobjectArray {
             auto array = env->NewObjectArray(static_cast<jsize>(strings.size()), string_class, nullptr);
-            if (!array)
+            if (!array) {
+                env.clear_pending_exception("a helper's launch"sv);
                 return nullptr;
+            }
             for (size_t i = 0; i < strings.size(); ++i) {
                 auto string = env.jstring_from_ak_string(strings[i]);
-                if (!string)
+                if (string)
+                    env->SetObjectArrayElement(array, static_cast<jsize>(i), string);
+                if (!string || env.clear_pending_exception("a helper's launch"sv)) {
+                    if (string)
+                        env->DeleteLocalRef(string);
+                    env->DeleteLocalRef(array);
                     return nullptr;
-                env->SetObjectArrayElement(array, static_cast<jsize>(i), string);
+                }
                 env->DeleteLocalRef(string);
             }
             return array;
