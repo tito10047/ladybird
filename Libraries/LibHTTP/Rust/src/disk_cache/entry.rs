@@ -971,7 +971,7 @@ pub fn transfer_file_through_socket(
 
     let invalid_range = |_| io::Error::from(io::ErrorKind::InvalidInput);
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         let mut offset = libc::off_t::try_from(source_offset).map_err(invalid_range)?;
         let length = usize::try_from(source_length).unwrap_or(usize::MAX);
@@ -1006,7 +1006,7 @@ pub fn transfer_file_through_socket(
         }
         u64::try_from(sent_length).map_err(invalid_range)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
     {
         use std::os::unix::fs::FileExt;
 
