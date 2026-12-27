@@ -24,6 +24,7 @@
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CrashReportOutbox.h>
+#include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/NotificationBackend.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/UpdateCheck.h>
@@ -115,6 +116,10 @@ public:
     // Makes the backend of the system media controls on a platform that has none here (such as Linux, where the UI may
     // publish media sessions over MPRIS). Its actions go to the Hub as those of the platform's own backend do.
     Function<OwnPtr<WebView::MediaSessionPlatformBackend>()> media_session_platform_backend_factory;
+    // Runs when the user asks to make the browser the default, before the platform is asked, as for an embedder that
+    // installs the desktop entry the platform needs. Where it fails, the platform is not asked and its result is the
+    // answer.
+    Function<WebView::MakeDefaultBrowserResult()> prepare_to_make_default_browser;
     WebView::NotificationApplication notification_application(Optional<u64> view_id) const;
 
     // The desktop handed over a token for what the user did, such as a click on a notification or a launch that came to
