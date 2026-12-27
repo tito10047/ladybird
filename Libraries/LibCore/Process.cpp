@@ -11,6 +11,8 @@
 #include <AK/Assertions.h>
 #include <AK/ByteString.h>
 #include <AK/Checked.h>
+#include <AK/NeverDestroyed.h>
+#include <AK/OwnPtr.h>
 #include <AK/ScopeGuard.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
@@ -454,8 +456,32 @@ static ErrorOr<pid_t> fork_and_exec(ProcessSpawnOptions const& options, Readonly
 }
 #endif
 
+#if defined(AK_OS_ANDROID)
+static OwnPtr<HelperProcessLauncher>& helper_process_launcher()
+{
+    static NeverDestroyed<OwnPtr<HelperProcessLauncher>> launcher;
+    return *launcher;
+}
+
+void Process::install_helper_process_launcher(NonnullOwnPtr<HelperProcessLauncher> launcher)
+{
+    VERIFY(!helper_process_launcher());
+    helper_process_launcher() = move(launcher);
+}
+
+static bool is_helper_id(pid_t pid)
+{
+    return helper_process_launcher() && pid >= HelperProcessLauncher::first_helper_id;
+}
+#endif
+
 ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
 {
+#if defined(AK_OS_ANDROID)
+    if (auto& launcher = helper_process_launcher())
+        return Process { TRY(launcher->spawn(options)) };
+#endif
+
     ArgvList argv_list(options.executable, options.arguments.size());
     for (auto const& argument : options.arguments)
         argv_list.append(argument.characters());
@@ -596,6 +622,10 @@ void Process::terminate_immediately(int status)
 
 ErrorOr<void> Process::terminate_process(pid_t pid, TerminationMode mode)
 {
+#if defined(AK_OS_ANDROID)
+    if (is_helper_id(pid))
+        return helper_process_launcher()->terminate(pid, mode == TerminationMode::Forceful);
+#endif
     return System::kill(pid, mode == TerminationMode::Graceful ? SIGTERM : SIGKILL);
 }
 
@@ -729,12 +759,21 @@ pid_t Process::pid() const
 
 ErrorOr<void> Process::terminate(TerminationMode mode) const
 {
+#if defined(AK_OS_ANDROID)
+    if (is_helper_id(m_pid))
+        return helper_process_launcher()->terminate(m_pid, mode == TerminationMode::Forceful);
+#endif
     return System::kill(m_pid, mode == TerminationMode::Graceful ? SIGTERM : SIGKILL);
 }
 
 ErrorOr<int> Process::wait_for_termination() const
 {
     VERIFY(m_pid > 0);
+#if defined(AK_OS_ANDROID)
+    // A helper is a service in a process of its own, which is not a child of this one.
+    if (is_helper_id(m_pid))
+        return Error::from_string_literal("Cannot wait for a helper service to terminate");
+#endif
 
     int exit_code = -1;
     int status;

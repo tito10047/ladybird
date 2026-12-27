@@ -14,6 +14,7 @@
 #include <AK/Error.h>
 #include <AK/Forward.h>
 #include <AK/RefCounted.h>
+#include <AK/NonnullOwnPtr.h>
 #include <AK/RefPtr.h>
 #include <AK/Span.h>
 #include <AK/String.h>
@@ -168,6 +169,24 @@ struct ProcessSpawnOptions {
     RefPtr<ProcessLaunchSandbox> sandbox {};
 };
 
+#if defined(AK_OS_ANDROID)
+// Android does not let an application run executables of its own, so it runs its helpers as services of its package.
+// The UI installs a launcher that starts them, and every spawn goes through it. The launcher gives each helper an
+// identifier in place of a process ID, which this class then only ever hands back to the launcher.
+class CORE_API HelperProcessLauncher {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    virtual ~HelperProcessLauncher() = default;
+
+    // The identifiers are above the largest process ID the kernel hands out, so that one is never taken for a process.
+    static constexpr pid_t first_helper_id = 1 << 30;
+
+    virtual ErrorOr<pid_t> spawn(ProcessSpawnOptions const&) = 0;
+    virtual ErrorOr<void> terminate(pid_t helper_id, bool forcefully) = 0;
+};
+#endif
+
 class CORE_API Process {
     AK_MAKE_NONCOPYABLE(Process);
 
@@ -177,6 +196,10 @@ public:
     ~Process();
 
     static ErrorOr<Process> spawn(ProcessSpawnOptions const& options);
+
+#if defined(AK_OS_ANDROID)
+    static void install_helper_process_launcher(NonnullOwnPtr<HelperProcessLauncher>);
+#endif
 
     static ErrorOr<Process> spawn(StringView path, ReadonlySpan<ByteString> arguments);
     static ErrorOr<Process> spawn(StringView path, ReadonlySpan<StringView> arguments);
