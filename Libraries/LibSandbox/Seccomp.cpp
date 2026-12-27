@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <linux/audit.h>
 #include <linux/netlink.h>
+#include <linux/personality.h>
 #include <linux/sched.h>
 #include <linux/seccomp.h>
 #include <linux/sockios.h>
@@ -3219,6 +3220,166 @@ ErrorOr<void> SeccompPolicy::install()
 
     return {};
 }
+
+#if defined(AK_OS_ANDROID)
+// The helpers of Android run in services of the application, whose processes also run the Android runtime: its garbage
+// collector, its binder threads and whatever the framework does in them. The policies above are made for processes that
+// only run our code, so these helpers get a filter that allows everything but what none of them needs: memory that is
+// writable and executable at once, System V shared memory, READ_IMPLIES_EXEC, the system calls of other architectures,
+// and calls that would tamper with other processes, the filesystem or the kernel. A refused call gets an errno, as
+// SELinux gives it, so the runtime carries on where it only tried something.
+//
+// Based on the helper filter of the Android port by TenLux (BSD-2-Clause).
+ErrorOr<void> install_android_helper_filter(RefusesBinder refuses_binder)
+{
+    TRY(install_no_new_privileges());
+
+    auto refuse = [](int error) -> sock_filter {
+        return BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (static_cast<u32>(error) & SECCOMP_RET_DATA));
+    };
+
+    Vector<sock_filter> filter;
+
+    // A system call of another architecture has numbers that the rules below do not know.
+    TRY(filter.try_append(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, static_cast<unsigned int>(offsetof(seccomp_data, arch)))));
+#if ARCH(AARCH64)
+    TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_AARCH64, 1, 0)));
+#elif ARCH(X86_64)
+    TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0)));
+#else
+#    error "Unknown architecture for the Android helper filter"
+#endif
+    TRY(filter.try_append(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS)));
+
+    TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
+
+    // Memory that is writable and executable at once. Making writable memory read-only and executable stays allowed.
+    auto refuse_writable_executable = [&](u32 syscall_number) -> ErrorOr<void> {
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall_number, 0, 5)));
+        TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(2)));
+        TRY(filter.try_append(BPF_STMT(BPF_ALU | BPF_AND | BPF_K, PROT_WRITE | PROT_EXEC)));
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PROT_WRITE | PROT_EXEC, 0, 1)));
+        TRY(filter.try_append(refuse(EACCES)));
+        TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
+        return {};
+    };
+    TRY(refuse_writable_executable(__NR_mmap));
+    TRY(refuse_writable_executable(__NR_mprotect));
+#ifdef __NR_pkey_mprotect
+    TRY(refuse_writable_executable(__NR_pkey_mprotect));
+#endif
+
+#ifdef __NR_personality
+    // READ_IMPLIES_EXEC would make every readable mapping executable. Asking for the personality changes nothing.
+    TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_personality, 0, 6)));
+    TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(0)));
+    TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0xffffffffu, 3, 0)));
+    TRY(filter.try_append(BPF_STMT(BPF_ALU | BPF_AND | BPF_K, READ_IMPLIES_EXEC)));
+    TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 1, 0)));
+    TRY(filter.try_append(refuse(EPERM)));
+    TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
+#endif
+
+    // Signals only to this process: the runtime and bionic signal their own threads with tgkill(getpid(), ...), and
+    // a helper has no business with the other processes of the application.
+    auto const own_process = static_cast<u32>(getpid());
+    for (u32 syscall_number : { static_cast<u32>(__NR_kill), static_cast<u32>(__NR_tgkill) }) {
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall_number, 0, 4)));
+        TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(0)));
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, own_process, 1, 0)));
+        TRY(filter.try_append(refuse(EPERM)));
+        TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
+    }
+
+    if (refuses_binder == RefusesBinder::Yes) {
+        // Every Binder request is an ioctl of type 'b' on the Binder device.
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ioctl, 0, 5)));
+        TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(1)));
+        TRY(filter.try_append(BPF_STMT(BPF_ALU | BPF_AND | BPF_K, 0xff00)));
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<u32>('b') << 8, 0, 1)));
+        TRY(filter.try_append(refuse(EPERM)));
+        TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
+    }
+
+    static constexpr u32 refused_syscalls[] {
+        // System V shared memory, which shmat() with SHM_EXEC maps executable past the rules above.
+#ifdef __NR_shmget
+        __NR_shmget,
+        __NR_shmat,
+        __NR_shmdt,
+        __NR_shmctl,
+#endif
+        // Other processes.
+        __NR_ptrace,
+        __NR_process_vm_readv,
+        __NR_process_vm_writev,
+        __NR_kcmp,
+#ifdef __NR_pidfd_getfd
+        __NR_pidfd_getfd,
+#endif
+        // The kernel.
+        __NR_bpf,
+        __NR_perf_event_open,
+#ifdef __NR_io_uring_setup
+        __NR_io_uring_setup,
+        __NR_io_uring_enter,
+        __NR_io_uring_register,
+#endif
+        __NR_kexec_load,
+#ifdef __NR_kexec_file_load
+        __NR_kexec_file_load,
+#endif
+        __NR_init_module,
+        __NR_finit_module,
+        __NR_delete_module,
+        __NR_reboot,
+        __NR_swapon,
+        __NR_swapoff,
+        __NR_syslog,
+        __NR_vhangup,
+        __NR_acct,
+        __NR_quotactl,
+        __NR_add_key,
+        __NR_request_key,
+        __NR_keyctl,
+        // The filesystem and the namespaces.
+        __NR_mount,
+        __NR_umount2,
+        __NR_pivot_root,
+        __NR_chroot,
+#ifdef __NR_move_mount
+        __NR_move_mount,
+        __NR_open_tree,
+        __NR_fsopen,
+        __NR_fsconfig,
+        __NR_fsmount,
+        __NR_fspick,
+#endif
+#ifdef __NR_mount_setattr
+        __NR_mount_setattr,
+#endif
+        __NR_unshare,
+        __NR_setns,
+        __NR_open_by_handle_at,
+        __NR_name_to_handle_at,
+    };
+    for (auto syscall_number : refused_syscalls) {
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall_number, 0, 1)));
+        TRY(filter.try_append(refuse(EPERM)));
+    }
+
+    TRY(filter.try_append(SECCOMP_ALLOW));
+
+    sock_fprog program {
+        .len = static_cast<unsigned short>(filter.size()),
+        .filter = filter.data(),
+    };
+    // NB: The runtime has threads of its own by now, which the filter has to cover as well.
+    if (syscall(__NR_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &program) != 0)
+        return Error::from_syscall("seccomp"sv, errno);
+    return {};
+}
+#endif
 
 namespace Detail {
 
