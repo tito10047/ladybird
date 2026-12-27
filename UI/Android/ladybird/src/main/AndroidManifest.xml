@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- RequestServer fetches the pages. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- The profile (cookies, history) must not leave the device in a backup. -->
+    <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        tools:replace="android:allowBackup">
+
+        <!-- The helpers of the engine, see HelperService.kt. None is exported: only the application binds them. -->
+
+        <!-- The renderer and the image decoder handle what the web sends, so they run isolated: with a user ID of their
+             own and no permissions, in a new process for each instance. -->
+        <service
+            android:name=".WebContentService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":ladybird_render" />
+        <service
+            android:name=".ImageDecoderService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":ladybird_image" />
+
+        <!-- RequestServer needs the network, the Compositor the GPU. One process per service. -->
+        <service
+            android:name=".RequestServerService0"
+            android:exported="false"
+            android:process=":ladybird_net0" />
+        <service
+            android:name=".RequestServerService1"
+            android:exported="false"
+            android:process=":ladybird_net1" />
+        <service
+            android:name=".RequestServerService2"
+            android:exported="false"
+            android:process=":ladybird_net2" />
+        <service
+            android:name=".RequestServerService3"
+            android:exported="false"
+            android:process=":ladybird_net3" />
+        <service
+            android:name=".CompositorService0"
+            android:exported="false"
+            android:process=":ladybird_gpu0" />
+        <service
+            android:name=".CompositorService1"
+            android:exported="false"
+            android:process=":ladybird_gpu1" />
+    </application>
+</manifest>

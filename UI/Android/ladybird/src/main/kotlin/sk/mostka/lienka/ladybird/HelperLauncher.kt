@@ -1,0 +1,192 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+package sk.mostka.lienka.ladybird
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.ParcelFileDescriptor
+import android.util.Log
+
+/**
+ * Starts the helpers of the engine as services of the application (see [HelperService]).
+ *
+ * The engine calls [launch] and [terminate] on its own thread; everything else happens on the main thread. Each helper
+ * has an identifier from the engine, which stands in for its process ID there. When a helper's process ends, the engine
+ * hears of it through [nativeHelperDidExit], as it would hear of a child process that exited.
+ *
+ * Based on the helper launcher of the Android port by TenLux (BSD-2-Clause).
+ */
+internal class HelperLauncher(context: Context) {
+    private val context = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // The services of each kind of helper, by the name that LibWebView gives the helper.
+    private class HelperKind(val services: List<Class<out HelperService>>) {
+        // Isolated services can run any number of instances, each in a process of its own.
+        var isIsolated = false
+        val busy = mutableSetOf<Class<out HelperService>>()
+    }
+
+    private val kinds = mapOf(
+        "ladybird-render" to HelperKind(listOf(WebContentService::class.java)),
+        "ladybird-image" to HelperKind(listOf(ImageDecoderService::class.java)),
+        "ladybird-net" to HelperKind(
+            listOf(
+                RequestServerService0::class.java,
+                RequestServerService1::class.java,
+                RequestServerService2::class.java,
+                RequestServerService3::class.java,
+            ),
+        ),
+        "ladybird-gpu" to HelperKind(listOf(CompositorService0::class.java, CompositorService1::class.java)),
+    )
+
+    private inner class Helper(
+        val id: Long,
+        val kind: HelperKind,
+        val service: Class<out HelperService>,
+        val launchData: Bundle,
+        val handles: List<ParcelFileDescriptor>,
+    ) : ServiceConnection {
+        var isBound = false
+        var hasExited = false
+
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            val message = Message.obtain(null, HelperService.MSG_LAUNCH)
+            message.data = launchData
+            try {
+                Messenger(binder).send(message)
+            } catch (exception: Exception) {
+                Log.e(TAG, "Could not launch the helper in ${service.simpleName}", exception)
+                exit()
+            } finally {
+                // The service has its own copies of the descriptors now.
+                closeHandles()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            // The helper's process ended.
+            exit()
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            exit()
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            exit()
+        }
+
+        fun closeHandles() {
+            handles.forEach { runCatching { it.close() } }
+        }
+
+        fun exit() {
+            if (hasExited) return
+            hasExited = true
+            closeHandles()
+            if (isBound) {
+                isBound = false
+                context.unbindService(this)
+            }
+            kind.busy.remove(service)
+            helpers.remove(id)
+            nativeHelperDidExit(id)
+        }
+    }
+
+    private val helpers = mutableMapOf<Long, Helper>()
+
+    init {
+        val packageManager = context.packageManager
+        for (kind in kinds.values) {
+            val info = packageManager.getServiceInfo(ComponentName(context, kind.services.first()), PackageManager.ComponentInfoFlags.of(0))
+            kind.isIsolated = info.flags and ServiceInfo.FLAG_ISOLATED_PROCESS != 0
+        }
+    }
+
+    /** Called by the engine on its thread. Owns the descriptors in [handles] from here on. */
+    @Suppress("unused") // Called from native code.
+    fun launch(
+        processName: String,
+        helperId: Long,
+        arguments: Array<String>,
+        environment: Array<String>,
+        handleNames: Array<String>,
+        handleKinds: IntArray,
+        handles: IntArray,
+    ): Boolean {
+        val descriptors = handles.map { ParcelFileDescriptor.adoptFd(it) }
+        val kind = kinds[processName]
+        if (kind == null) {
+            Log.w(TAG, "No service runs the helper $processName")
+            descriptors.forEach { it.close() }
+            return false
+        }
+        val launchData = Bundle().apply {
+            putStringArray(HelperService.KEY_ARGUMENTS, arguments)
+            putStringArray(HelperService.KEY_ENVIRONMENT, environment)
+            putStringArray(HelperService.KEY_HANDLE_NAMES, handleNames)
+            putIntArray(HelperService.KEY_HANDLE_KINDS, handleKinds)
+            putParcelableArray(HelperService.KEY_HANDLES, descriptors.toTypedArray())
+        }
+        mainHandler.post { bind(helperId, kind, launchData, descriptors) }
+        return true
+    }
+
+    /** Called by the engine on its thread. */
+    @Suppress("unused") // Called from native code.
+    fun terminate(helperId: Long) {
+        mainHandler.post { helpers[helperId]?.exit() }
+    }
+
+    private fun bind(helperId: Long, kind: HelperKind, launchData: Bundle, handles: List<ParcelFileDescriptor>) {
+        val service = if (kind.isIsolated) kind.services.first() else kind.services.firstOrNull { it !in kind.busy }
+        if (service == null) {
+            Log.e(TAG, "All services for ${kind.services.first().simpleName} are busy")
+            handles.forEach { it.close() }
+            nativeHelperDidExit(helperId)
+            return
+        }
+
+        val helper = Helper(helperId, kind, service, launchData, handles)
+        val intent = Intent(context, service)
+        val flags = Context.BIND_AUTO_CREATE
+        val isBound = if (kind.isIsolated) {
+            context.bindIsolatedService(intent, flags, "helper$helperId", { mainHandler.post(it) }, helper)
+        } else {
+            context.bindService(intent, helper, flags)
+        }
+        if (!isBound) {
+            Log.e(TAG, "Could not bind ${service.simpleName}")
+            context.unbindService(helper)
+            helper.closeHandles()
+            nativeHelperDidExit(helperId)
+            return
+        }
+        helper.isBound = true
+        if (!kind.isIsolated) kind.busy.add(service)
+        helpers[helperId] = helper
+    }
+
+    private external fun nativeHelperDidExit(helperId: Long)
+
+    private companion object {
+        const val TAG = "Ladybird"
+    }
+}
