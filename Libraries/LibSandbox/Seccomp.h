@@ -65,4 +65,14 @@ private:
     bool m_emulates_tkill { false };
 };
 
+#if defined(AK_OS_ANDROID)
+enum class RefusesBinder : bool {
+    No,
+    Yes,
+};
+
+// The filter of a helper that runs in a service of an Android application, see Seccomp.cpp.
+[[nodiscard]] ErrorOr<void> install_android_helper_filter(RefusesBinder);
+#endif
+
 }
