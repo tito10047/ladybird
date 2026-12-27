@@ -18,6 +18,10 @@
 #include <linux/audit.h>
 #include <linux/netlink.h>
 #include <linux/personality.h>
+#if defined(AK_OS_ANDROID)
+#    include <android/log.h>
+#    include <pthread.h>
+#endif
 #include <linux/sched.h>
 #include <linux/seccomp.h>
 #include <linux/sockios.h>
@@ -3225,12 +3229,47 @@ ErrorOr<void> SeccompPolicy::install()
 // SELinux gives it, so the runtime carries on where it only tried something.
 //
 // Based on the helper filter of the Android port by TenLux (BSD-2-Clause).
+// With the refusals logged, a refused call traps into this handler, which writes it to the log of Android and gives the
+// call its errno, as the filter does otherwise. A thread that blocks SIGSYS is ended by the trap instead, which the crash
+// report of Android names the call of.
+static void log_android_helper_refusal(int, siginfo_t* info, void* context)
+{
+    auto error = info->si_errno;
+    __android_log_print(ANDROID_LOG_WARN, "Ladybird", "Sandbox refusal of system call %d (errno %d)", info->si_syscall, error);
+    auto* user_context = static_cast<ucontext_t*>(context);
+#    if ARCH(AARCH64)
+    user_context->uc_mcontext.regs[0] = static_cast<u64>(-static_cast<i64>(error));
+#    elif ARCH(X86_64)
+    user_context->uc_mcontext.gregs[REG_RAX] = -static_cast<i64>(error);
+#    endif
+}
+
 ErrorOr<void> install_android_helper_filter(RefusesBinder refuses_binder)
 {
     TRY(install_no_new_privileges());
 
-    auto refuse = [](int error) -> sock_filter {
-        return BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (static_cast<u32>(error) & SECCOMP_RET_DATA));
+    // Debug builds, and LADYBIRD_SANDBOX_DEBUG, log each refusal to logcat, to see what the helpers ask for.
+#    if defined(NDEBUG)
+    bool const logs_refusals = sandbox_debugging_is_enabled();
+#    else
+    bool const logs_refusals = true;
+#    endif
+    if (logs_refusals) {
+        struct sigaction action {};
+        action.sa_sigaction = log_android_helper_refusal;
+        action.sa_flags = SA_SIGINFO;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGSYS, &action, nullptr) != 0)
+            return Error::from_syscall("sigaction"sv, errno);
+        sigset_t sigsys;
+        sigemptyset(&sigsys);
+        sigaddset(&sigsys, SIGSYS);
+        pthread_sigmask(SIG_UNBLOCK, &sigsys, nullptr);
+    }
+
+    auto refuse = [logs_refusals](int error) -> sock_filter {
+        auto action = logs_refusals ? SECCOMP_RET_TRAP : SECCOMP_RET_ERRNO;
+        return BPF_STMT(BPF_RET | BPF_K, action | (static_cast<u32>(error) & SECCOMP_RET_DATA));
     };
 
     Vector<sock_filter> filter;
@@ -3276,9 +3315,10 @@ ErrorOr<void> install_android_helper_filter(RefusesBinder refuses_binder)
 #endif
 
     // Signals only to this process: the runtime and bionic signal their own threads with tgkill(getpid(), ...), and
-    // a helper has no business with the other processes of the application.
+    // a helper has no business with the other processes of the application. tkill() and pidfd_send_signal(), which
+    // could name another process, are refused below.
     auto const own_process = static_cast<u32>(getpid());
-    for (u32 syscall_number : { static_cast<u32>(__NR_kill), static_cast<u32>(__NR_tgkill) }) {
+    for (u32 syscall_number : { static_cast<u32>(__NR_kill), static_cast<u32>(__NR_tgkill), static_cast<u32>(__NR_rt_sigqueueinfo), static_cast<u32>(__NR_rt_tgsigqueueinfo) }) {
         TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall_number, 0, 4)));
         TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(0)));
         TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, own_process, 1, 0)));
@@ -3287,9 +3327,18 @@ ErrorOr<void> install_android_helper_filter(RefusesBinder refuses_binder)
     }
 
     if (refuses_binder == RefusesBinder::Yes) {
-        // Every Binder request is an ioctl of type 'b' on the Binder device.
-        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ioctl, 0, 5)));
+        // Every Binder request is an ioctl of type 'b' on the Binder device. The requests listed here stay allowed.
+        // FIXME: The Binder threads of the Android runtime end the process when the driver refuses them a request, as
+        //        it does when the system sends the process a message, such as a change of configuration.
+        Vector<u32> const allowed_binder_requests {};
+        auto const instructions_after_comparisons = 3u;
+        TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ioctl, 0, static_cast<u8>(allowed_binder_requests.size() + 5))));
         TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(1)));
+        for (size_t i = 0; i < allowed_binder_requests.size(); ++i) {
+            // An allowed request skips the remaining comparisons and the refusal.
+            auto skip = static_cast<u8>(allowed_binder_requests.size() - i - 1 + instructions_after_comparisons);
+            TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, allowed_binder_requests[i], skip, 0)));
+        }
         TRY(filter.try_append(BPF_STMT(BPF_ALU | BPF_AND | BPF_K, 0xff00)));
         TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<u32>('b') << 8, 0, 1)));
         TRY(filter.try_append(refuse(EPERM)));
@@ -3305,6 +3354,10 @@ ErrorOr<void> install_android_helper_filter(RefusesBinder refuses_binder)
         __NR_shmctl,
 #endif
         // Other processes.
+        __NR_tkill,
+#ifdef __NR_pidfd_send_signal
+        __NR_pidfd_send_signal,
+#endif
         __NR_ptrace,
         __NR_process_vm_readv,
         __NR_process_vm_writev,
