@@ -87,12 +87,12 @@ else()
     list(APPEND SOURCES FileWatcherUnimplemented.cpp)
 endif()
 
-if (LINUX)
+if (LINUX OR ANDROID)
     list(APPEND SOURCES Zygote.cpp)
 endif()
 
 # FIXME: Implement MemoryPressure for *BSD
-if (LINUX)
+if (LINUX OR ANDROID)
     list(APPEND SOURCES Platform/MemoryPressureLinux.cpp)
 elseif (APPLE AND NOT IOS)
     list(APPEND SOURCES Platform/MemoryPressureMacOS.cpp)
@@ -103,7 +103,7 @@ else ()
 endif()
 
 # FIXME: Implement ProcessStatistics for *BSD
-if (LINUX)
+if (LINUX OR ANDROID)
     list(APPEND SOURCES Platform/ProcessStatisticsLinux.cpp)
 elseif (APPLE AND NOT IOS)
     list(APPEND SOURCES Platform/ProcessStatisticsMach.cpp)
@@ -192,7 +192,8 @@ if (ANDROID)
     target_link_libraries(LibCore PRIVATE log)
 endif()
 
-if ((APPLE AND NOT IOS) OR LINUX)
+# NB: The sandbox of Android's helpers reports refused calls through the handler of POSIX too.
+if ((APPLE AND NOT IOS) OR LINUX OR ANDROID)
     target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerPOSIX.cpp)
 elseif (WIN32)
     target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerWindows.cpp CrashReportDataWindows.cpp)
