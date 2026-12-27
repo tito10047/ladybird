@@ -10,6 +10,7 @@
 #include <AK/String.h>
 #include <AK/Types.h>
 #include <LibCore/AnonymousBuffer.h>
+#include <LibWebView/ViewImplementation.h>
 
 namespace Ladybird {
 
@@ -23,7 +24,22 @@ bool run_on_engine_thread(Function<void()>);
 Core::AnonymousBuffer const& engine_theme();
 WebViewImplementationNative* tab_with_id(i64 tab_id);
 
-// Tells the Kotlin side of a tab what its page shows now. Called on the engine thread.
-void report_tab_state(i64 tab_id, String const& url, String const& title, bool is_loading, bool can_go_back, bool can_go_forward);
+struct TabState {
+    String url;
+    String title;
+    bool is_loading { false };
+    bool can_go_back { false };
+    bool can_go_forward { false };
+    i32 resources_delaying_load { 0 };
+    bool is_desktop_mode { false };
+};
+
+// These tell the Kotlin side of a tab about its page. They are called on the engine thread.
+void report_tab_state(i64 tab_id, TabState const&);
+void report_tab_input_method_state(i64 tab_id, WebView::ViewImplementation::InputMethodState const&);
+// A click left a field that takes text focused, so the soft keyboard is to come up.
+void report_soft_input_request(i64 tab_id);
+// The page let a scroll gesture of the user scroll it, by a delta in physical pixels.
+void report_page_scroll(i64 tab_id, float delta_x, float delta_y);
 
 }

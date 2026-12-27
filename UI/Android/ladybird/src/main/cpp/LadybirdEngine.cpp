@@ -58,6 +58,8 @@ struct EngineState {
         Starting,
         Running,
         Failed,
+        // The engine ran and stopped. It does not start again in the same process.
+        Finished,
     };
     Status status { Status::Stopped };
     RefPtr<Core::WeakEventLoopReference> event_loop;
@@ -93,9 +95,12 @@ static Core::AnonymousBuffer& theme()
     return *theme;
 }
 
-// The class and method that tell the Kotlin side of a tab about its page.
+// The class and methods that tell the Kotlin side of a tab about its page.
 static jclass s_tab_class { nullptr };
 static jmethodID s_tab_state_method { nullptr };
+static jmethodID s_tab_input_method_state_method { nullptr };
+static jmethodID s_tab_soft_input_request_method { nullptr };
+static jmethodID s_tab_page_scroll_method { nullptr };
 
 bool run_on_engine_thread(Function<void()> function)
 {
@@ -105,6 +110,36 @@ bool run_on_engine_thread(Function<void()> function)
         event_loop = engine_state().event_loop;
     }
     return event_loop && event_loop->deferred_invoke(move(function));
+}
+
+// Runs the function on the engine thread and waits until it ran, though not longer than the timeout, so that the
+// application does not hang should the engine thread. Returns whether the function ran in time.
+static bool run_on_engine_thread_and_wait(Function<void()> function, AK::Duration timeout)
+{
+    class Completion : public AtomicRefCounted<Completion> {
+    public:
+        Mutex mutex;
+        ConditionVariable condition { mutex };
+        bool is_done { false };
+    };
+    auto completion = adopt_ref(*new Completion);
+
+    bool queued = run_on_engine_thread([function = move(function), completion] {
+        function();
+        MutexLocker locker { completion->mutex };
+        completion->is_done = true;
+        completion->condition.broadcast();
+    });
+    if (!queued)
+        return false;
+
+    auto deadline = MonotonicTime::now() + timeout;
+    MutexLocker locker { completion->mutex };
+    while (!completion->is_done) {
+        if (!completion->condition.wait_for(deadline - MonotonicTime::now()))
+            return false;
+    }
+    return true;
 }
 
 Core::AnonymousBuffer const& engine_theme()
@@ -117,18 +152,51 @@ WebViewImplementationNative* tab_with_id(i64 tab_id)
     return tabs().get(tab_id).value_or(nullptr);
 }
 
-void report_tab_state(i64 tab_id, String const& url, String const& title, bool is_loading, bool can_go_back, bool can_go_forward)
+void report_tab_state(i64 tab_id, TabState const& state)
 {
     JavaEnvironment env;
-    auto java_url = env.jstring_from_ak_string(url);
-    auto java_title = env.jstring_from_ak_string(title);
-    if (java_url && java_title)
-        env->CallStaticVoidMethod(s_tab_class, s_tab_state_method, static_cast<jlong>(tab_id), java_url, java_title, is_loading, can_go_back, can_go_forward);
+    auto java_url = env.jstring_from_ak_string(state.url);
+    auto java_title = env.jstring_from_ak_string(state.title);
+    if (java_url && java_title) {
+        env->CallStaticVoidMethod(s_tab_class, s_tab_state_method, static_cast<jlong>(tab_id), java_url, java_title,
+            state.is_loading, state.can_go_back, state.can_go_forward, static_cast<jint>(state.resources_delaying_load), state.is_desktop_mode);
+    }
     env.clear_pending_exception("a tab's state"sv);
     if (java_url)
         env->DeleteLocalRef(java_url);
     if (java_title)
         env->DeleteLocalRef(java_title);
+}
+
+void report_tab_input_method_state(i64 tab_id, WebView::ViewImplementation::InputMethodState const& state)
+{
+    JavaEnvironment env;
+    auto text_before_cursor = env.jstring_from_utf16(state.text_before_cursor.utf16_view());
+    auto text_after_cursor = env.jstring_from_utf16(state.text_after_cursor.utf16_view());
+    if (text_before_cursor && text_after_cursor) {
+        env->CallStaticVoidMethod(s_tab_class, s_tab_input_method_state_method, static_cast<jlong>(tab_id), state.is_enabled,
+            state.is_sensitive, static_cast<jint>(to_underlying(state.input_mode)), static_cast<jint>(state.cursor_position),
+            static_cast<jint>(state.anchor_position), text_before_cursor, text_after_cursor);
+    }
+    env.clear_pending_exception("a tab's input method state"sv);
+    if (text_before_cursor)
+        env->DeleteLocalRef(text_before_cursor);
+    if (text_after_cursor)
+        env->DeleteLocalRef(text_after_cursor);
+}
+
+void report_soft_input_request(i64 tab_id)
+{
+    JavaEnvironment env;
+    env->CallStaticVoidMethod(s_tab_class, s_tab_soft_input_request_method, static_cast<jlong>(tab_id));
+    env.clear_pending_exception("a tab's request for the soft keyboard"sv);
+}
+
+void report_page_scroll(i64 tab_id, float delta_x, float delta_y)
+{
+    JavaEnvironment env;
+    env->CallStaticVoidMethod(s_tab_class, s_tab_page_scroll_method, static_cast<jlong>(tab_id), static_cast<jfloat>(delta_x), static_cast<jfloat>(delta_y));
+    env.clear_pending_exception("a tab's scroll"sv);
 }
 
 static void set_status(EngineState::Status status, RefPtr<Core::WeakEventLoopReference> event_loop = {})
@@ -182,9 +250,9 @@ static void* engine_thread_main(void*)
     if (auto result = application()->execute(); result.is_error())
         warnln("Ladybird: The engine stopped: {}", result.error());
 
-    set_status(EngineState::Status::Stopped);
     tabs().clear();
     application() = nullptr;
+    set_status(EngineState::Status::Finished);
     return nullptr;
 }
 
@@ -225,8 +293,14 @@ extern "C" JNIEXPORT jboolean JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEng
         VERIFY(tab_class);
         s_tab_class = static_cast<jclass>(env->NewGlobalRef(tab_class));
         env->DeleteLocalRef(tab_class);
-        s_tab_state_method = env->GetStaticMethodID(s_tab_class, "onNativeState", "(JLjava/lang/String;Ljava/lang/String;ZZZ)V");
+        s_tab_state_method = env->GetStaticMethodID(s_tab_class, "onNativeState", "(JLjava/lang/String;Ljava/lang/String;ZZZIZ)V");
         VERIFY(s_tab_state_method);
+        s_tab_input_method_state_method = env->GetStaticMethodID(s_tab_class, "onNativeInputMethodState", "(JZZIIILjava/lang/String;Ljava/lang/String;)V");
+        VERIFY(s_tab_input_method_state_method);
+        s_tab_soft_input_request_method = env->GetStaticMethodID(s_tab_class, "onNativeSoftInputRequest", "(J)V");
+        VERIFY(s_tab_soft_input_request_method);
+        s_tab_page_scroll_method = env->GetStaticMethodID(s_tab_class, "onNativePageScroll", "(JFF)V");
+        VERIFY(s_tab_page_scroll_method);
     }
 
     // The directories of the profile, which StandardPaths finds through the environment, as on Linux.
@@ -264,6 +338,30 @@ extern "C" JNIEXPORT jboolean JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEng
     while (state.status == EngineState::Status::Starting)
         state.condition.wait();
     return state.status == EngineState::Status::Running;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEngine_nativeStop(JNIEnv*, jclass);
+
+// Quits the engine's event loop, which closes the tabs and ends the helpers, and waits for the engine thread to finish.
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEngine_nativeStop(JNIEnv*, jclass)
+{
+    bool queued = run_on_engine_thread([] {
+        Core::EventLoop::current().quit(0);
+    });
+    if (!queued)
+        return;
+
+    // Should the engine hang as it stops, the application must not hang with it.
+    static constexpr auto stop_timeout = AK::Duration::from_seconds(5);
+    auto& state = engine_state();
+    auto deadline = MonotonicTime::now() + stop_timeout;
+    MutexLocker locker { state.mutex };
+    while (state.status == EngineState::Status::Running) {
+        if (!state.condition.wait_for(deadline - MonotonicTime::now())) {
+            warnln("Ladybird: The engine did not stop in time");
+            return;
+        }
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeCreate(JNIEnv*, jclass, jlong, jboolean);
@@ -337,32 +435,61 @@ extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nat
     });
 }
 
-extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeAttachSurface(JNIEnv*, jclass, jlong, jobject, jint, jint, jfloat);
+static WebViewImplementationNative::WindowGeometry window_geometry(jint width, jint height, jfloat density, jint obscured_bottom)
+{
+    return { .size = { width, height }, .device_pixel_ratio = density, .obscured_bottom = obscured_bottom };
+}
 
-extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeAttachSurface(JNIEnv* env, jclass, jlong tab_id, jobject surface, jint width, jint height, jfloat density)
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeAttachSurface(JNIEnv*, jclass, jlong, jobject, jint, jint, jfloat, jint);
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeAttachSurface(JNIEnv* env, jclass, jlong tab_id, jobject surface, jint width, jint height, jfloat density, jint obscured_bottom)
 {
     auto* window = ANativeWindow_fromSurface(env, surface);
     if (!window)
         return;
-    bool queued = run_on_engine_thread([tab_id, window, width, height, density] {
+    bool queued = run_on_engine_thread([tab_id, window, geometry = window_geometry(width, height, density, obscured_bottom)] {
         auto* tab = tab_with_id(tab_id);
         if (!tab) {
             ANativeWindow_release(window);
             return;
         }
-        tab->set_window(window, { width, height }, density);
+        tab->set_window(window, geometry);
     });
     if (!queued)
         ANativeWindow_release(window);
 }
 
-extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeResizeSurface(JNIEnv*, jclass, jlong, jint, jint, jfloat);
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeResizeSurface(JNIEnv*, jclass, jlong, jint, jint, jfloat, jint);
 
-extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeResizeSurface(JNIEnv*, jclass, jlong tab_id, jint width, jint height, jfloat density)
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeResizeSurface(JNIEnv*, jclass, jlong tab_id, jint width, jint height, jfloat density, jint obscured_bottom)
 {
-    run_on_engine_thread([tab_id, width, height, density] {
+    run_on_engine_thread([tab_id, geometry = window_geometry(width, height, density, obscured_bottom)] {
         if (auto* tab = tab_with_id(tab_id))
-            tab->resize({ width, height }, density);
+            tab->resize(geometry);
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeRedrawSurface(JNIEnv*, jclass, jlong);
+
+// The system shows the window once this returns, so it waits for the frame on display to be in it. That frame may be
+// of the size before a resize; the one of the new size follows once the page is laid out again.
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeRedrawSurface(JNIEnv*, jclass, jlong tab_id)
+{
+    static constexpr auto redraw_timeout = AK::Duration::from_milliseconds(100);
+    run_on_engine_thread_and_wait([tab_id] {
+        if (auto* tab = tab_with_id(tab_id))
+            tab->redraw();
+    },
+        redraw_timeout);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeSetDesktopMode(JNIEnv*, jclass, jlong, jboolean);
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeSetDesktopMode(JNIEnv*, jclass, jlong tab_id, jboolean enabled)
+{
+    run_on_engine_thread([tab_id, enabled] {
+        if (auto* tab = tab_with_id(tab_id))
+            tab->set_desktop_mode(enabled);
     });
 }
 
@@ -371,34 +498,14 @@ extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nat
 // The application may destroy the surface as soon as this returns, so it waits for the engine thread to let go of it.
 extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeDetachSurface(JNIEnv*, jclass, jlong tab_id)
 {
-    class Detachment : public AtomicRefCounted<Detachment> {
-    public:
-        Mutex mutex;
-        ConditionVariable condition { mutex };
-        bool is_done { false };
-    };
-    auto detachment = adopt_ref(*new Detachment);
-
-    bool queued = run_on_engine_thread([tab_id, detachment] {
-        if (auto* tab = tab_with_id(tab_id))
-            tab->set_window(nullptr, {}, 1);
-        MutexLocker locker { detachment->mutex };
-        detachment->is_done = true;
-        detachment->condition.broadcast();
-    });
-    if (!queued)
-        return;
-
     // The engine thread never waits for this one, so it lets go of the surface soon. Should it hang, the application
     // must not hang with it: drawing into a surface that is gone only fails.
     static constexpr auto detachment_timeout = AK::Duration::from_seconds(2);
-    auto deadline = MonotonicTime::now() + detachment_timeout;
-    MutexLocker locker { detachment->mutex };
-    while (!detachment->is_done) {
-        auto remaining = deadline - MonotonicTime::now();
-        if (!detachment->condition.wait_for(remaining))
-            break;
-    }
+    run_on_engine_thread_and_wait([tab_id] {
+        if (auto* tab = tab_with_id(tab_id))
+            tab->set_window(nullptr, {});
+    },
+        detachment_timeout);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeTap(JNIEnv*, jclass, jlong, jint, jint);
@@ -482,5 +589,41 @@ extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nat
     run_on_engine_thread([tab_id, key, type, typed] {
         if (auto* tab = tab_with_id(tab_id))
             tab->key(type, key, typed);
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeSetMarkedText(JNIEnv*, jclass, jlong, jstring);
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeSetMarkedText(JNIEnv* env, jclass, jlong tab_id, jstring java_text)
+{
+    auto text = utf16_string_from_jstring(env, java_text);
+    if (!text.has_value())
+        return;
+    run_on_engine_thread([tab_id, text = text.release_value()] {
+        if (auto* tab = tab_with_id(tab_id))
+            tab->set_marked_text_from_input_method(text);
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeCommitText(JNIEnv*, jclass, jlong, jstring, jint, jint);
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeCommitText(JNIEnv* env, jclass, jlong tab_id, jstring java_text, jint replacement_start, jint replacement_length)
+{
+    auto text = utf16_string_from_jstring(env, java_text);
+    if (!text.has_value())
+        return;
+    run_on_engine_thread([tab_id, text = text.release_value(), replacement_start, replacement_length] {
+        if (auto* tab = tab_with_id(tab_id))
+            tab->commit_text_from_input_method(text, replacement_start, replacement_length);
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeFinishComposingText(JNIEnv*, jclass, jlong);
+
+extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nativeFinishComposingText(JNIEnv*, jclass, jlong tab_id)
+{
+    run_on_engine_thread([tab_id] {
+        if (auto* tab = tab_with_id(tab_id))
+            tab->unmark_text_from_input_method();
     });
 }

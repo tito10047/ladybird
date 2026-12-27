@@ -35,9 +35,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
         val engine = LadybirdEngine.start(this)
         tab = engine.createTab()
-        tab.listener = LadybirdTab.Listener { state ->
-            title = state.title.ifEmpty { state.url }
-            Log.i(TAG, "Page: loading=${state.isLoading} back=${state.canGoBack} forward=${state.canGoForward}")
+        tab.listener = object : LadybirdTab.Listener {
+            override fun onStateChanged(state: LadybirdTab.State) {
+                title = state.title.ifEmpty { state.url }
+                Log.i(TAG, "Page: loading=${state.isLoading} back=${state.canGoBack} forward=${state.canGoForward}")
+            }
         }
 
         view = PageView(this)
