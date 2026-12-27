@@ -64,12 +64,14 @@ internal class HelperLauncher(context: Context) {
     ) : ServiceConnection {
         var isBound = false
         var hasExited = false
+        private var messenger: Messenger? = null
+        private var isTerminating = false
 
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             val message = Message.obtain(null, HelperService.MSG_LAUNCH)
             message.data = launchData
             try {
-                Messenger(binder).send(message)
+                messenger = Messenger(binder).also { it.send(message) }
             } catch (exception: Exception) {
                 Log.e(TAG, "Could not launch the helper in ${service.simpleName}", exception)
                 exit()
@@ -84,6 +86,20 @@ internal class HelperLauncher(context: Context) {
             exit()
         }
 
+        // Asks the helper's process to end, and reports the exit once it is gone, so that a service of a kind with
+        // slots is only bound again for a new process. Unbinding also ends it, which is the way out for a helper that
+        // does not answer, or has not connected yet.
+        fun terminate() {
+            if (hasExited || isTerminating) return
+            isTerminating = true
+            val messenger = messenger
+            if (messenger == null || runCatching { messenger.send(Message.obtain(null, HelperService.MSG_EXIT)) }.isFailure) {
+                exit()
+                return
+            }
+            mainHandler.postDelayed({ exit() }, TERMINATION_TIMEOUT_MS)
+        }
+
         override fun onBindingDied(name: ComponentName) {
             exit()
         }
@@ -93,7 +109,13 @@ internal class HelperLauncher(context: Context) {
         }
 
         fun closeHandles() {
-            handles.forEach { runCatching { it.close() } }
+            for (handle in handles) {
+                try {
+                    handle.close()
+                } catch (_: java.io.IOException) {
+                    // Nothing to do about a descriptor that cannot be closed.
+                }
+            }
         }
 
         fun exit() {
@@ -152,7 +174,7 @@ internal class HelperLauncher(context: Context) {
     /** Called by the engine on its thread. */
     @Suppress("unused") // Called from native code.
     fun terminate(helperId: Long) {
-        mainHandler.post { helpers[helperId]?.exit() }
+        mainHandler.post { helpers[helperId]?.terminate() }
     }
 
     private fun bind(helperId: Long, kind: HelperKind, launchData: Bundle, handles: List<ParcelFileDescriptor>) {
@@ -188,5 +210,6 @@ internal class HelperLauncher(context: Context) {
 
     private companion object {
         const val TAG = "Ladybird"
+        const val TERMINATION_TIMEOUT_MS = 5_000L
     }
 }

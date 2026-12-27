@@ -26,14 +26,18 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android does not let an application run executables of its own, so each helper is a library, which this service
  * loads. The UI process binds the service and sends it one launch message ([HelperLauncher]) with what the helper would
  * have been started with: its arguments, environment and the descriptors it inherits. The helper runs on a thread of
- * the service, and the process ends when the helper does, or when the UI unbinds it.
+ * the service, and the process ends when the helper does, when the UI asks it to ([MSG_EXIT]), or when the UI unbinds it.
  */
 abstract class HelperService(private val library: String, private val sandboxPolicy: Int) : Service() {
     private val launched = AtomicBoolean(false)
 
     override fun onBind(intent: Intent): IBinder =
         Messenger(Handler(Looper.getMainLooper()) { message ->
-            if (message.what == MSG_LAUNCH) launch(message)
+            when (message.what) {
+                MSG_LAUNCH -> launch(message)
+                // The UI stops the helper and waits for the process to be gone before it reuses the service.
+                MSG_EXIT -> Process.killProcess(Process.myPid())
+            }
             true
         }).binder
 
@@ -63,10 +67,6 @@ abstract class HelperService(private val library: String, private val sandboxPol
         }
         val descriptors = IntArray(handles.size) { handles[it].detachFd() }
 
-        message.replyTo?.let { replyTo ->
-            runCatching { replyTo.send(Message.obtain(null, MSG_STARTED, Process.myPid(), 0)) }
-        }
-
         Thread(null, {
             System.loadLibrary(library)
             val exitCode = nativeRunHelper(arguments, environment, handleNames, handleKinds, descriptors, sandboxPolicy)
@@ -88,7 +88,7 @@ abstract class HelperService(private val library: String, private val sandboxPol
         private const val TAG = "Ladybird"
 
         const val MSG_LAUNCH = 1
-        const val MSG_STARTED = 2
+        const val MSG_EXIT = 2
 
         const val KEY_ARGUMENTS = "arguments"
         const val KEY_ENVIRONMENT = "environment"
