@@ -18,6 +18,7 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibURL/Parser.h>
+#include <LibURL/Site.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/StorageAPI/StorageKey.h>
 #include <LibWebView/BrowsingSession.h>
@@ -959,6 +960,19 @@ void hub_clear_site_data_of(Arguments::ClearSiteDataOf& arguments)
 
     for (auto const& site : arguments.cache_sites)
         WebView::Application::request_server_manager().clear_cache_of_site(Utf16String::from_utf8(site));
+    // NB: As clear_browsing_data(), also the memory cache of the content processes, which would go on serving what the
+    //     disk cache lost: of the views of these sites, whose processes hold their resources.
+    if (!arguments.cache_sites.is_empty()) {
+        HashTable<String> cache_sites;
+        for (auto const& site : arguments.cache_sites)
+            cache_sites.set(site);
+        WebView::ViewImplementation::for_each_view([&](WebView::ViewImplementation& view) {
+            auto site = URL::Site::serialize_for_partitioning(view.url().origin());
+            if (site.has_value() && cache_sites.contains(site->to_utf8()))
+                view.debug_request("clear-cache"sv);
+            return IterationDecision::Continue;
+        });
+    }
 
     if (storage_keys.is_empty())
         return;
