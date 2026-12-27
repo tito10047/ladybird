@@ -189,11 +189,18 @@ function(ladybird_lib name fs_name)
     add_library(${name} ${LADYBIRD_LIB_TYPE} ${SOURCES} ${GENERATED_SOURCES})
     set_target_properties(
             ${name} PROPERTIES
-            VERSION "${PROJECT_VERSION}"
-            SOVERSION "${PROJECT_VERSION_MAJOR}"
             EXPORT_NAME ${library}
             OUTPUT_NAME lagom-${fs_name}
     )
+    # An Android application only ships libraries named lib*.so, so they have no version in their names.
+    if (NOT ANDROID)
+        set_target_properties(${name} PROPERTIES VERSION "${PROJECT_VERSION}" SOVERSION "${PROJECT_VERSION_MAJOR}")
+    endif()
+    if (ANDROID AND BUILD_SHARED_LIBS AND NOT LADYBIRD_LIB_TYPE STREQUAL "STATIC")
+        # The third-party libraries from vcpkg are static on Android, so each Lagom library that links one has a copy of
+        # it. Keep their symbols out of the dynamic symbol table, so that no copy binds to another.
+        target_link_options(${name} PRIVATE "LINKER:--exclude-libs,ALL")
+    endif()
     target_link_libraries(${name} PRIVATE ${LIBS})
     ladybird_library_setup(${name})
 
