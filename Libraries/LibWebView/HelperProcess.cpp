@@ -178,7 +178,7 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
 #endif
 }
 
-#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
+#if (defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)) && !defined(AK_OS_ANDROID)
 static Optional<PlatformFeatures::FeatureProcess> feature_process_for(ProcessType process_type)
 {
     switch (process_type) {
@@ -259,10 +259,10 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
 
         OwnPtr<CrashReport> crash_report;
         OwnPtr<Core::File> crash_report_child_file;
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
         Core::Handle crash_report_child_handle;
 #endif
-#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
+#if (defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)) && !defined(AK_OS_ANDROID)
         if (WebView::Application::web_content_options().is_test_mode == IsTestMode::No) {
             auto report = CrashReport::create(process_type);
             if (report.is_error()) {
@@ -295,7 +295,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
             }
         }
 #endif
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
         OwnPtr<Sandbox::ConnectBroker> connect_broker;
         OwnPtr<Core::File> connect_broker_child_file;
 
@@ -330,7 +330,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
             process.set_is_private(is_private);
             if (crash_report)
                 process.set_crash_report(crash_report.release_nonnull());
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
             if (connect_broker)
                 process.set_connect_broker(connect_broker.release_nonnull());
 #endif

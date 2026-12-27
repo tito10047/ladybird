@@ -51,6 +51,9 @@ public:
     ErrorOr<void> terminate_child(u64 child_id, Core::Process::TerminationMode);
     ErrorOr<void> watch_for_exit(Core::Process const&, Function<void()> on_exit);
     void cancel_forced_exit(u64 child_id);
+    // Handles the exit of a child process. The process monitor reports the children it waits for, and a UI that starts
+    // its helpers some other way, such as the services of an Android application, reports theirs.
+    void report_process_exit(pid_t pid, Optional<int> exit_status = {});
     void force_exit_after_timeout(u64 child_id, int timeout_ms);
 #if !defined(AK_OS_WINDOWS)
     void handle_exited_processes();

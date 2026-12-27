@@ -87,16 +87,7 @@ ProcessManager::ProcessManager()
     , on_process_near_memory_limit([](Process&, u64) { })
     , on_process_exceeded_memory_limit([](Process&, u64) { })
     , m_process_monitor(ProcessMonitor([this](pid_t pid, Optional<int> exit_status) {
-        auto child_id = m_child_ids_by_pid.get(pid);
-        if (!child_id.has_value()) {
-            if (auto on_exit = m_exit_callbacks.take(pid); on_exit.has_value())
-                (*on_exit)();
-            return;
-        }
-        if (auto process = remove_process(*child_id); process.has_value()) {
-            process->save_crash_report(exit_status);
-            on_process_exited(process.release_value(), exit_status);
-        }
+        report_process_exit(pid, exit_status);
     }))
 {
     add_process(Process::for_browser());
@@ -260,6 +251,21 @@ void ProcessManager::remove_all_processes()
     }
 #endif
     processes.clear();
+}
+
+void ProcessManager::report_process_exit(pid_t pid, Optional<int> exit_status)
+{
+    verify_event_loop();
+    auto child_id = m_child_ids_by_pid.get(pid);
+    if (!child_id.has_value()) {
+        if (auto on_exit = m_exit_callbacks.take(pid); on_exit.has_value())
+            (*on_exit)();
+        return;
+    }
+    if (auto process = remove_process(*child_id); process.has_value()) {
+        process->save_crash_report(exit_status);
+        on_process_exited(process.release_value(), exit_status);
+    }
 }
 
 void ProcessManager::cancel_forced_exit(u64 child_id)
