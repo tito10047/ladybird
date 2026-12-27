@@ -344,4 +344,12 @@ endpoint HubServer
     // install the page as a web application. An SVG image is rasterized at the given size.
     view_request_manifest(u64 view_id) => async (Optional<Web::HTML::FetchedManifest> manifest)
     view_request_manifest_image_resource(u64 view_id, URL::URL url, Gfx::IntSize size) => async (Optional<Gfx::ShareableBitmap> bitmap)
+    // The site data of the ordinary and the private session, for the UI to choose what of a site to clear: the origins
+    // (storage keys) that local storage, IndexedDB, service workers and file systems keep, and the domains and the
+    // partitions (top-level sites) of the cookies.
+    site_data_origins() => (Vector<String> origins, Vector<String> cookie_domains, Vector<String> cookie_partitions)
+    // Clears exactly these items in both sessions, as the site data of a forgotten extension's origin is cleared: the
+    // storage of each origin (also every view's session storage), the cookies whose domain or partition is given, and
+    // the disk cache of each site.
+    clear_site_data_of(Vector<String> origins, Vector<String> cookie_domains, Vector<String> cookie_partitions, Vector<String> cache_sites) =|
 }
