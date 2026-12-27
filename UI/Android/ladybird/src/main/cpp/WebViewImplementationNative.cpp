@@ -53,9 +53,13 @@ WebViewImplementationNative::WebViewImplementationNative(i64 tab_id, Core::Anony
                 report_soft_input_request(m_tab_id);
             return;
         }
+        // Only the steps of a touch gesture are the user's: a wheel event without a phase is the one that scrolls the
+        // caret above the soft keyboard (scroll_caret_into_view()), after which the application must not hide its
+        // toolbar.
         // FIXME: The result does not tell whether the page moved, which a scroller that is at its end does not, but
         //        only whether the page let the gesture be.
-        if (event.type == Web::MouseEvent::Type::MouseWheel && !first_is_one_of(result, Web::EventResult::Dropped, Web::EventResult::Cancelled, Web::EventResult::NothingToScroll))
+        if (event.type == Web::MouseEvent::Type::MouseWheel && event.scroll_gesture_phase != Web::ScrollGesturePhase::None
+            && !first_is_one_of(result, Web::EventResult::Dropped, Web::EventResult::Cancelled, Web::EventResult::NothingToScroll))
             report_page_scroll(m_tab_id, static_cast<float>(event.wheel_delta_x), static_cast<float>(event.wheel_delta_y));
     };
 }
@@ -132,6 +136,7 @@ void WebViewImplementationNative::set_desktop_mode(bool enabled)
 
 // Scrolls the page by as much as the caret is below the part of the viewport that it shows, as other browsers do when
 // the soft keyboard covers the focused field.
+// FIXME: The page gets this as a wheel event, as the view has no other way to scroll it.
 void WebViewImplementationNative::scroll_caret_into_view()
 {
     static constexpr int margin_in_css_pixels = 16;
