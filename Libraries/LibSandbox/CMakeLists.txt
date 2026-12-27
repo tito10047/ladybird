@@ -23,6 +23,10 @@ endif()
 ladybird_lib(LibSandbox sandbox)
 
 target_link_libraries(LibSandbox PRIVATE LibCore)
+if (ANDROID)
+    # The filter of Android's helpers logs its refusals to the log of Android when asked to (Seccomp.cpp).
+    target_link_libraries(LibSandbox PRIVATE log)
+endif()
 
 if (WIN32)
     # What a new process is passed is only reachable through what ntdll exports.
