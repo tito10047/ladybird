@@ -24,3 +24,5 @@ rootProject.name = "ladybird-android"
 
 // The Android library: the engine's Kotlin side, its helper services and the native libraries of the CMake build.
 include(":ladybird")
+// A bare application that shows one page, for trying the engine out.
+include(":testapp")
