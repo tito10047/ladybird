@@ -188,7 +188,7 @@ if (ANDROID)
     target_link_libraries(LibCore PRIVATE log)
 endif()
 
-# NB: The sandbox of Android's helpers reports refused calls through the handler of POSIX too.
+# NB: Android builds LibSandbox as Linux does, whose seccomp policies report a violation through the handler of POSIX.
 if ((APPLE AND NOT IOS) OR LINUX OR ANDROID)
     target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerPOSIX.cpp)
 elseif (WIN32)
