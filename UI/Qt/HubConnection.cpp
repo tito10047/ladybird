@@ -888,6 +888,10 @@ void HubConnection::default_browser_make_default(IPC::Reply<WebView::MakeDefault
     auto* default_browser = Application::the().default_browser();
     if (!default_browser)
         return reply({ .failed = true, .system_message = {} });
+    if (auto& prepare = Application::the().prepare_to_make_default_browser) {
+        if (auto result = prepare(); result.failed)
+            return reply(move(result));
+    }
     default_browser->make_default(move(reply));
 }
 
