@@ -80,6 +80,10 @@ pub(super) enum SystemFontMatch {
 #[derive(Default)]
 struct MatchCaches {
     /// By the path and the face index that a match gave.
+    #[cfg_attr(
+        not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+        allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
+    )]
     loadable_files: HashMap<(Vec<u8>, u32), Option<SystemFontFile>>,
     typefaces: HashMap<SystemFontMatch, Arc<Typeface>>,
 }
@@ -89,6 +93,10 @@ fn match_caches() -> MutexGuard<'static, MatchCaches> {
     MATCH_CACHES.lock().expect("nothing panics with the caches")
 }
 
+#[cfg_attr(
+    not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+    allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
+)]
 fn format_of(bytes: &[u8]) -> FontFileFormat {
     // https://www.w3.org/TR/WOFF/#WOFFHeader
     if bytes.starts_with(b"wOFF") {
@@ -97,6 +105,10 @@ fn format_of(bytes: &[u8]) -> FontFileFormat {
     FontFileFormat::OpenType
 }
 
+#[cfg_attr(
+    not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+    allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
+)]
 fn find_loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {
     let path = canonical_path(path).ok()?;
     let data = FontData::of_installed_file(&path)?;
@@ -120,6 +132,10 @@ fn find_loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {
 }
 
 /// The face of an installed font file at its canonical path, if a typeface loads from it.
+#[cfg_attr(
+    not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+    allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
+)]
 pub(super) fn loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {
     let face = (path.to_vec(), ttc_index);
     if let Some(file) = match_caches().loadable_files.get(&face) {

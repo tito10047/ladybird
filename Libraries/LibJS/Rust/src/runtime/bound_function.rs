@@ -77,8 +77,11 @@ impl Object {
 }
 
 impl BoundFunction {
+    #[cfg(feature = "jit")]
     pub(crate) const TARGET_OFFSET: usize = core::mem::offset_of!(Self, bound_target_function);
+    #[cfg(feature = "jit")]
     pub(crate) const THIS_OFFSET: usize = core::mem::offset_of!(Self, bound_this);
+    #[cfg(feature = "jit")]
     pub(crate) const ARGUMENT_COUNT_OFFSET: usize = core::mem::offset_of!(Self, bound_argument_count);
 
     // 10.4.1.3 BoundFunctionCreate ( targetFunction, boundThis, boundArgs ), https://tc39.es/ecma262/#sec-boundfunctioncreate

@@ -718,6 +718,13 @@ mod native {
 
     /// The code the process's stores share.
     pub struct Stubs {
+        #[cfg_attr(
+            not(any(
+                all(any(target_os = "linux", target_os = "macos", windows), target_arch = "x86_64"),
+                all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
+            )),
+            allow(dead_code)
+        )]
         pub trap_exit: u64,
         pub entry: u64,
         #[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]

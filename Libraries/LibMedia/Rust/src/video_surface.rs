@@ -8,6 +8,7 @@ use crate::gfx::IntSize;
 use crate::subsampling::Subsampling;
 #[cfg(target_os = "macos")]
 use ak::error::Error;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 use ak::error::ErrorOr;
 #[cfg(target_os = "macos")]
 use libipc_rust::mach::{MachPort, PortRight};
