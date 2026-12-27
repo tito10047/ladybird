@@ -28,9 +28,9 @@ test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME compositor_core)
 
 add_library(compositorservice STATIC ${SOURCES})
 
-add_executable(Compositor main.cpp)
+ladybird_helper_process_executable(Compositor main.cpp)
 
-if (LINUX)
+if (LINUX OR ANDROID)
     target_sources(Compositor PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(Compositor PRIVATE SandboxMacOS.cpp)

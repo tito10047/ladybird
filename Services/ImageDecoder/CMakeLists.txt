@@ -7,9 +7,9 @@ import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME imagedecoder_service 
 # The crate calls into the C++ event loop, thread pool and image codecs through their C interfaces.
 target_link_libraries(imagedecoder_service INTERFACE LibImageDecoderShims LibCore LibThreading)
 
-add_executable(ImageDecoder main.cpp)
+ladybird_helper_process_executable(ImageDecoder main.cpp)
 
-if (LINUX)
+if (LINUX OR ANDROID)
     target_sources(ImageDecoder PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(ImageDecoder PRIVATE SandboxMacOS.cpp)
