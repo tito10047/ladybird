@@ -1,12 +1,15 @@
+# The native part of the Android library in ladybird/: the engine that the UI process runs. Each helper is a library of
+# its own (see ladybird_helper_process_executable()), which a service of the application loads.
 add_library(ladybird SHARED
-    src/main/cpp/LadybirdActivity.cpp
-    src/main/cpp/WebViewImplementationNative.cpp
-    src/main/cpp/WebViewImplementationNativeJNI.cpp
-    src/main/cpp/ALooperEventLoopImplementation.cpp
-    src/main/cpp/TimerExecutorService.cpp
-    src/main/cpp/JNIHelpers.cpp
+    ladybird/src/main/cpp/HelperLauncher.cpp
+    ladybird/src/main/cpp/JNIHelpers.cpp
+    ladybird/src/main/cpp/LadybirdEngine.cpp
+    ladybird/src/main/cpp/WebViewImplementationNative.cpp
 )
-target_link_libraries(ladybird PRIVATE LibFileSystem jnigraphics android)
+target_link_libraries(ladybird PRIVATE android log)
+# Only the entry points for Kotlin are for others to call. The static libraries from vcpkg stay to this library.
+target_link_options(ladybird PRIVATE "LINKER:--exclude-libs,ALL")
+
+create_ladybird_bundle(ladybird)
 
 include(../cmake/AndroidExtras.cmake)
-create_ladybird_bundle(ladybird)
