@@ -256,6 +256,7 @@ void ProcessManager::remove_all_processes()
 void ProcessManager::report_process_exit(pid_t pid, Optional<int> exit_status)
 {
     verify_event_loop();
+    m_process_monitor.remove_process(pid);
     auto child_id = m_child_ids_by_pid.get(pid);
     if (!child_id.has_value()) {
         if (auto on_exit = m_exit_callbacks.take(pid); on_exit.has_value())

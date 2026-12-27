@@ -52,6 +52,15 @@ ProcessMonitor::~ProcessMonitor()
 #endif
 }
 
+void ProcessMonitor::remove_process(pid_t pid)
+{
+    if (!m_monitored_processes.remove(pid))
+        return;
+#if defined(AK_OS_WINDOWS)
+    Core::EventLoop::unregister_process(pid);
+#endif
+}
+
 ErrorOr<void> ProcessMonitor::add_process(Core::Process const& process)
 {
     auto pid = process.pid();
