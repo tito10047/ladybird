@@ -10,6 +10,8 @@ val nativeDirectory = providers.gradleProperty("ladybird.nativeDir").orNull
 
 android {
     namespace = "sk.mostka.lienka.ladybird"
+    // The NDK strips the debug information from the native libraries as they go into the AAR or APK.
+    ndkVersion = "29.0.13599879"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
