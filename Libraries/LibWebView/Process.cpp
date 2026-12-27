@@ -23,7 +23,7 @@
 
 #include <fcntl.h>
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 #    include <LibCore/Zygote.h>
 #endif
 
@@ -366,7 +366,7 @@ ErrorOr<Core::Process> Process::spawn_without_transport(ProcessType type, Core::
     return process;
 }
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 // Makes a renderer as a copy of the zygote, which is started for the first one. Returns nothing for a process that the
 // zygote does not make, which is then spawned from its executable.
 static Optional<Core::Process> fork_from_zygote(ProcessType type, Core::ProcessSpawnOptions const& options)
@@ -475,7 +475,8 @@ ErrorOr<Process::ProcessAndOutputCapture> Process::spawn_process(ProcessType typ
     // Only the helper's end reaches the helper, and only this helper.
     spawn_options.inherited_handles.append({ "ipc"sv, helper_handle });
 
-#    if defined(AK_OS_LINUX)
+#    if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
+    // NB: Android starts every helper as a service of its own, so there is no zygote to copy.
     process = fork_from_zygote(type, spawn_options);
     if (!process.has_value())
 #    endif

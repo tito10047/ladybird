@@ -7,6 +7,7 @@
 
 #include <AK/LexicalPath.h>
 #include <AK/Platform.h>
+#include <LibCore/Environment.h>
 #include <LibCore/Process.h>
 #include <LibCore/Resource.h>
 #include <LibCore/ResourceImplementationFile.h>
@@ -54,6 +55,13 @@ static ErrorOr<ByteString> application_directory()
     if (s_ladybird_binary_path.has_value())
         return *s_ladybird_binary_path;
 
+#if defined(AK_OS_ANDROID)
+    // A helper on Android is a library that a service of the application loads, and the application names the
+    // directory that the helper's executable would be in.
+    if (auto directory = Core::Environment::get("LADYBIRD_BINARY_DIRECTORY"sv); directory.has_value())
+        return directory->to_byte_string();
+#endif
+
     auto current_executable_path = TRY(Core::System::current_executable_path());
     return LexicalPath::dirname(current_executable_path);
 }
@@ -96,6 +104,10 @@ ErrorOr<Vector<ByteString>> get_paths_for_helper_process(StringView process_name
     if (s_helper_process_directory_for_testing.has_value())
         return Vector<ByteString> { LexicalPath::join(*s_helper_process_directory_for_testing, process_name).string() };
 
+#if defined(AK_OS_ANDROID)
+    // Android runs the helpers as services of the application, which its helper launcher finds by name.
+    return Vector<ByteString> { process_name };
+#else
     auto application_path = TRY(application_directory());
     Vector<ByteString> paths;
 
@@ -112,6 +124,7 @@ ErrorOr<Vector<ByteString>> get_paths_for_helper_process(StringView process_name
 #endif
     // NOTE: Add platform-specific paths here
     return paths;
+#endif
 }
 
 ErrorOr<void> handle_attached_debugger()
