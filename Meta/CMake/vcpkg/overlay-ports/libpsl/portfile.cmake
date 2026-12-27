@@ -27,6 +27,14 @@ if(RUNTIME_OPTIONS STREQUAL "")
     message(FATAL_ERROR "At least one of libidn2 and libicu should be selected.")
 endif()
 
+if(VCPKG_CROSSCOMPILING)
+    # The build asks Meson for a C compiler of the build machine, which the native file of vcpkg leaves out.
+    find_program(BUILD_MACHINE_C_COMPILER NAMES cc gcc clang REQUIRED)
+    find_program(BUILD_MACHINE_ARCHIVER NAMES ar llvm-ar REQUIRED)
+    set(VCPKG_MESON_NATIVE_FILE "${CURRENT_BUILDTREES_DIR}/build-machine-${TARGET_TRIPLET}.ini")
+    file(WRITE "${VCPKG_MESON_NATIVE_FILE}" "[binaries]\nc = '${BUILD_MACHINE_C_COMPILER}'\nar = '${BUILD_MACHINE_ARCHIVER}'\n")
+endif()
+
 vcpkg_configure_meson(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS
