@@ -124,6 +124,8 @@ vcpkg_list(SET SKIA_TARGETS :skia :modules)
 
 if(VCPKG_TARGET_IS_ANDROID)
     string(APPEND OPTIONS " target_os=\"android\"")
+    # The Compositor makes its fonts with the empty font manager (FontSkia.cpp), which Android builds leave out.
+    string(APPEND OPTIONS " skia_enable_fontmgr_custom_empty=true")
 elseif(VCPKG_TARGET_IS_IOS)
     string(APPEND OPTIONS " target_os=\"ios\"")
 elseif(VCPKG_TARGET_IS_EMSCRIPTEN)

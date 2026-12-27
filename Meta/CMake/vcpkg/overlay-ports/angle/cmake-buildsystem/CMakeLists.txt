@@ -106,6 +106,9 @@ elseif (WIN32)
     set(angle_enable_d3d11 TRUE)
 elseif (UNIX)
     set(is_linux TRUE)
+    if (ANDROID)
+        set(is_android TRUE)
+    endif()
 endif ()
 # VCPKG EDIT: end vcpkg modified block
 
