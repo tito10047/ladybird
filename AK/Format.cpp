@@ -1024,7 +1024,7 @@ ErrorOr<void> Formatter<Error>::format(FormatBuilder& builder, Error const& erro
 }
 
 #ifdef AK_OS_ANDROID
-static char const* s_log_tag_name = "Serenity";
+static char const* s_log_tag_name = "Ladybird";
 
 void vout(LogLevel log_level, StringView fmtstr, TypeErasedFormatParams& params, bool newline)
 {
