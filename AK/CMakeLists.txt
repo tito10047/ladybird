@@ -80,6 +80,11 @@ set(LADYBIRD_STATIC_FLY_STRINGS "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticFlyStrin
 
 ladybird_lib(AK ak)
 
+if (ANDROID)
+    # Debug output goes to the log of Android (Format.cpp).
+    target_link_libraries(AK PRIVATE log)
+endif()
+
 configure_file(Debug.h.in Debug.h @ONLY)
 
 target_include_directories(AK SYSTEM PRIVATE "${LLVM_LIBC_INCLUDE_DIR}/llvm-libc")
