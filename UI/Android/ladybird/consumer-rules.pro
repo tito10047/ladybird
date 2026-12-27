@@ -7,7 +7,10 @@
     void terminate(long);
 }
 -keep class sk.mostka.lienka.ladybird.LadybirdTab {
-    static void onNativeState(long, java.lang.String, java.lang.String, boolean, boolean, boolean);
+    static void onNativeState(long, java.lang.String, java.lang.String, boolean, boolean, boolean, int, boolean);
+    static void onNativeInputMethodState(long, boolean, boolean, int, int, int, java.lang.String, java.lang.String);
+    static void onNativeSoftInputRequest(long);
+    static void onNativePageScroll(long, float, float);
 }
 # Android starts the services by the names in the manifest.
 -keep class * extends sk.mostka.lienka.ladybird.HelperService

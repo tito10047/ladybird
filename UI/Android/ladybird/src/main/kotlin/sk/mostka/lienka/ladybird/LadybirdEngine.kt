@@ -17,18 +17,38 @@ import java.io.File
  * return at once. Its helpers (WebContent, RequestServer, ImageDecoder, Compositor) run in services of the application,
  * which the library's manifest declares.
  */
-class LadybirdEngine private constructor() {
+class LadybirdEngine private constructor() : AutoCloseable {
     // NB: All methods are to be called on the main thread.
+    private val tabs = mutableSetOf<LadybirdTab>()
+    private var isClosed = false
+
     /** Opens an empty page. A private tab keeps its cookies, storage and cache in memory, apart from other tabs. */
-    fun createTab(isPrivate: Boolean = false): LadybirdTab = LadybirdTab(isPrivate)
+    fun createTab(isPrivate: Boolean = false): LadybirdTab {
+        check(!isClosed) { "The Ladybird engine has stopped" }
+        return LadybirdTab(isPrivate, onClose = tabs::remove).also { tabs += it }
+    }
+
+    /**
+     * Closes the tabs and stops the engine, with its helpers. Returns once the engine has stopped, or after a few
+     * seconds should it hang. The engine does not start again in the same process: [start] throws after this.
+     */
+    override fun close() {
+        if (isClosed) return
+        isClosed = true
+        tabs.toList().forEach(LadybirdTab::close)
+        nativeStop()
+    }
 
     companion object {
         private var instance: LadybirdEngine? = null
 
-        /** Starts the engine, or gives the one that runs already. Throws if it cannot start. */
+        /** Starts the engine, or gives the one that runs already. Throws if it cannot start, or if it has stopped. */
         @JvmStatic
         fun start(context: Context): LadybirdEngine {
-            instance?.let { return it }
+            instance?.let { engine ->
+                check(!engine.isClosed) { "The Ladybird engine has stopped, and does not start again in the same process" }
+                return engine
+            }
 
             System.loadLibrary("ladybird")
             val application = context.applicationContext
@@ -72,6 +92,9 @@ class LadybirdEngine private constructor() {
                 throw IllegalStateException("The Ladybird engine did not start")
             return LadybirdEngine().also { instance = it }
         }
+
+        @JvmStatic
+        private external fun nativeStop()
 
         @JvmStatic
         private external fun nativeStart(

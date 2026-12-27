@@ -21,7 +21,7 @@ import kotlin.math.hypot
  * The page draws itself into the [Surface] that [attachSurface] gives it, until [detachSurface]. Without a surface the
  * page counts as hidden.
  */
-class LadybirdTab internal constructor(isPrivate: Boolean) : AutoCloseable {
+class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: (LadybirdTab) -> Unit) : AutoCloseable {
     /** What the page shows, as of the last report of the engine. */
     data class State(
         val url: String = "about:blank",
@@ -29,16 +29,64 @@ class LadybirdTab internal constructor(isPrivate: Boolean) : AutoCloseable {
         val isLoading: Boolean = false,
         val canGoBack: Boolean = false,
         val canGoForward: Boolean = false,
+        /** See [setDesktopMode]. */
+        val isDesktopMode: Boolean = false,
     )
 
-    fun interface Listener {
+    /** The kind of soft keyboard that a field asks for, by the inputmode attribute or its type. */
+    enum class InputMode {
+        // Keep in the order of Web::HTML::InputMode.
+        NONE,
+        TEXT,
+        TELEPHONE,
+        URL,
+        EMAIL,
+        NUMERIC,
+        DECIMAL,
+        SEARCH,
+    }
+
+    /**
+     * What an input method needs to know of the focused field of the page, as of the last report of the engine.
+     *
+     * The positions are in UTF-16 code units, in the value of a form field or in the text node of the caret of an
+     * editable element. [textBeforeCursor] and [textAfterCursor] are the text around the cursor, up to a limit.
+     * A field without a selection API, such as a password, email or number field, reports no text and the positions 0.
+     */
+    data class InputMethodState(
+        /** Something that takes text has the focus. */
+        val isEnabled: Boolean = false,
+        /** The field holds sensitive data, such as a password. */
+        val isSensitive: Boolean = false,
+        val inputMode: InputMode = InputMode.TEXT,
+        /** Where the selection ends that the user moves, which is where the caret is. */
+        val cursorPosition: Int = 0,
+        /** Where the selection starts. */
+        val anchorPosition: Int = 0,
+        val textBeforeCursor: String = "",
+        val textAfterCursor: String = "",
+    )
+
+    /** What the page tells the application. All methods are called on the main thread. */
+    interface Listener {
         fun onStateChanged(state: State)
+
+        fun onInputMethodStateChanged(state: InputMethodState) {}
+
+        /** The user clicked a field that takes text, so the soft keyboard is to come up. */
+        fun onSoftInputRequested() {}
+
+        /** The page let a scroll gesture of the user scroll it, by a delta in surface pixels (positive: reading on). */
+        fun onPageScrolled(deltaX: Float, deltaY: Float) {}
     }
 
     private val id = nextId.getAndIncrement()
     private var isClosed = false
 
     var state = State()
+        private set
+
+    var inputMethodState = InputMethodState()
         private set
 
     var listener: Listener? = null
@@ -59,16 +107,38 @@ class LadybirdTab internal constructor(isPrivate: Boolean) : AutoCloseable {
 
     fun stop() = whileOpen { nativeNavigate(id, NAVIGATE_STOP) }
 
-    /** The page is on screen in [surface], [widthPx] by [heightPx] physical pixels at [density] pixels per CSS pixel. */
-    fun attachSurface(surface: Surface, widthPx: Int, heightPx: Int, density: Float) = whileOpen {
+    /**
+     * Desktop mode: the page is laid out at least as wide as on a desktop (980 CSS pixels) and scaled down to fit. The
+     * page reloads when the mode changes.
+     *
+     * FIXME: Send the user agent of a desktop browser too, which the engine has only for all tabs at once.
+     */
+    fun setDesktopMode(enabled: Boolean) = whileOpen { nativeSetDesktopMode(id, enabled) }
+
+    /**
+     * The page is on screen in [surface], [widthPx] by [heightPx] physical pixels at [density] pixels per CSS pixel.
+     * Something else, such as the soft keyboard, covers [obscuredBottomPx] rows at the bottom of the surface, so the
+     * page's viewport leaves them out.
+     */
+    fun attachSurface(surface: Surface, widthPx: Int, heightPx: Int, density: Float, obscuredBottomPx: Int = 0) = whileOpen {
         this.density = density
-        nativeAttachSurface(id, surface, widthPx, heightPx, density)
+        nativeAttachSurface(id, surface, widthPx, heightPx, density, obscuredBottomPx)
     }
 
-    fun resizeSurface(widthPx: Int, heightPx: Int, density: Float) = whileOpen {
+    /**
+     * The surface changed size, or what covers it did. A soft keyboard is best given once it is all the way up, since
+     * the page is laid out again on each change; the page then scrolls the caret of a focused field above it.
+     */
+    fun resizeSurface(widthPx: Int, heightPx: Int, density: Float, obscuredBottomPx: Int = 0) = whileOpen {
         this.density = density
-        nativeResizeSurface(id, widthPx, heightPx, density)
+        nativeResizeSurface(id, widthPx, heightPx, density, obscuredBottomPx)
     }
+
+    /**
+     * Copies the frame on display into the surface, and returns once it is there (or after a short time, should the
+     * engine be busy). After a resize, that frame may still be of the previous size.
+     */
+    fun redrawSurface() = whileOpen { nativeRedrawSurface(id) }
 
     /** Returns once the engine no longer draws into the surface, which may then go away. */
     fun detachSurface() = whileOpen { nativeDetachSurface(id) }
@@ -135,13 +205,23 @@ class LadybirdTab internal constructor(isPrivate: Boolean) : AutoCloseable {
         return true
     }
 
-    /** Text that the soft keyboard typed. */
-    fun commitText(text: CharSequence) = whileOpen {
-        text.codePoints().forEach { codePoint ->
-            nativeKey(id, KeyEvent.KEYCODE_UNKNOWN, codePoint, true)
-            nativeKey(id, KeyEvent.KEYCODE_UNKNOWN, codePoint, false)
-        }
+    /**
+     * Sets the text that an input method composes (marked, or preedit, text), which replaces what it composed before.
+     * Without a composition, the text goes where the selection is and starts one. Empty text ends the composition.
+     */
+    fun setMarkedText(text: String) = whileOpen { nativeSetMarkedText(id, text) }
+
+    /**
+     * Commits text of an input method, which ends the composition. The text replaces the composed text, or with a
+     * [replacementLength] or [replacementStart] other than 0, the [replacementLength] code units that start
+     * [replacementStart] code units after the start of the composed text, or after the caret where there is none.
+     */
+    fun commitText(text: String, replacementStart: Int = 0, replacementLength: Int = 0) = whileOpen {
+        nativeCommitText(id, text, replacementStart, replacementLength)
     }
+
+    /** Ends the composition of an input method, which leaves the composed text as it is. */
+    fun finishComposingText() = whileOpen { nativeFinishComposingText(id) }
 
     override fun close() {
         if (isClosed) return
@@ -149,6 +229,7 @@ class LadybirdTab internal constructor(isPrivate: Boolean) : AutoCloseable {
         listener = null
         tabs.remove(id)
         nativeClose(id)
+        onClose(this)
     }
 
     private inline fun whileOpen(action: () -> Unit) {
@@ -159,6 +240,14 @@ class LadybirdTab internal constructor(isPrivate: Boolean) : AutoCloseable {
         if (isClosed || state == this.state) return
         this.state = state
         listener?.onStateChanged(state)
+    }
+
+    // NB: Each edit of an input method gets a report, even one that changes nothing, by which the input method knows
+    //     that the engine has done it.
+    private fun update(state: InputMethodState) {
+        if (isClosed) return
+        inputMethodState = state
+        listener?.onInputMethodStateChanged(state)
     }
 
     companion object {
@@ -177,20 +266,69 @@ class LadybirdTab internal constructor(isPrivate: Boolean) : AutoCloseable {
         // The engine reports on its own thread.
         @JvmStatic
         @Suppress("unused") // Called from native code.
-        private fun onNativeState(id: Long, url: String, title: String, isLoading: Boolean, canGoBack: Boolean, canGoForward: Boolean) {
-            val state = State(url, title, isLoading, canGoBack, canGoForward)
+        private fun onNativeState(
+            id: Long,
+            url: String,
+            title: String,
+            isLoading: Boolean,
+            canGoBack: Boolean,
+            canGoForward: Boolean,
+            isDesktopMode: Boolean,
+        ) {
+            val state = State(url, title, isLoading, canGoBack, canGoForward, isDesktopMode)
             mainHandler.post { tabs[id]?.update(state) }
+        }
+
+        @JvmStatic
+        @Suppress("unused") // Called from native code.
+        private fun onNativeInputMethodState(
+            id: Long,
+            isEnabled: Boolean,
+            isSensitive: Boolean,
+            inputMode: Int,
+            cursorPosition: Int,
+            anchorPosition: Int,
+            textBeforeCursor: String,
+            textAfterCursor: String,
+        ) {
+            val state = InputMethodState(
+                isEnabled = isEnabled,
+                isSensitive = isSensitive,
+                inputMode = InputMode.entries.getOrElse(inputMode) { InputMode.TEXT },
+                cursorPosition = cursorPosition,
+                anchorPosition = anchorPosition,
+                textBeforeCursor = textBeforeCursor,
+                textAfterCursor = textAfterCursor,
+            )
+            mainHandler.post { tabs[id]?.update(state) }
+        }
+
+        @JvmStatic
+        @Suppress("unused") // Called from native code.
+        private fun onNativeSoftInputRequest(id: Long) {
+            mainHandler.post { tabs[id]?.let { tab -> if (!tab.isClosed) tab.listener?.onSoftInputRequested() } }
+        }
+
+        @JvmStatic
+        @Suppress("unused") // Called from native code.
+        private fun onNativePageScroll(id: Long, deltaX: Float, deltaY: Float) {
+            mainHandler.post { tabs[id]?.let { tab -> if (!tab.isClosed) tab.listener?.onPageScrolled(deltaX, deltaY) } }
         }
 
         @JvmStatic private external fun nativeCreate(id: Long, isPrivate: Boolean)
         @JvmStatic private external fun nativeClose(id: Long)
         @JvmStatic private external fun nativeLoad(id: Long, url: String)
         @JvmStatic private external fun nativeNavigate(id: Long, action: Int)
-        @JvmStatic private external fun nativeAttachSurface(id: Long, surface: Surface, width: Int, height: Int, density: Float)
-        @JvmStatic private external fun nativeResizeSurface(id: Long, width: Int, height: Int, density: Float)
+        @JvmStatic private external fun nativeSetDesktopMode(id: Long, enabled: Boolean)
+        @JvmStatic private external fun nativeAttachSurface(id: Long, surface: Surface, width: Int, height: Int, density: Float, obscuredBottom: Int)
+        @JvmStatic private external fun nativeResizeSurface(id: Long, width: Int, height: Int, density: Float, obscuredBottom: Int)
+        @JvmStatic private external fun nativeRedrawSurface(id: Long)
         @JvmStatic private external fun nativeDetachSurface(id: Long)
         @JvmStatic private external fun nativeTap(id: Long, x: Int, y: Int)
         @JvmStatic private external fun nativeScroll(id: Long, x: Int, y: Int, deltaX: Float, deltaY: Float, phase: Int)
         @JvmStatic private external fun nativeKey(id: Long, keyCode: Int, codePoint: Int, isDown: Boolean)
+        @JvmStatic private external fun nativeSetMarkedText(id: Long, text: String)
+        @JvmStatic private external fun nativeCommitText(id: Long, text: String, replacementStart: Int, replacementLength: Int)
+        @JvmStatic private external fun nativeFinishComposingText(id: Long)
     }
 }

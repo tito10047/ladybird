@@ -6,6 +6,7 @@
 
 #include "WebViewImplementationNative.h"
 #include "LadybirdEngine.h"
+#include <AK/GenericShorthands.h>
 #include <AK/Utf16String.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImageBuffer.h>
@@ -39,6 +40,24 @@ WebViewImplementationNative::WebViewImplementationNative(i64 tab_id, Core::Anony
     on_loading_state_change = [this](bool) {
         report_state();
     };
+    on_input_method_state_change = [this] {
+        report_input_method_state();
+    };
+    on_finish_handling_mouse_event = [this](Web::MouseEvent const& event, Web::EventResult result) {
+        // As the Qt UI does, a click that leaves a field that takes text focused asks for the soft keyboard, even if the
+        // field had the focus already, which brings back a keyboard that the user closed. The page reports its input
+        // method state before it finishes handling the mouseup, so the state is the one the click left behind.
+        if (event.type == Web::MouseEvent::Type::MouseUp && event.button == Web::UIEvents::MouseButton::Primary && result != Web::EventResult::Dropped) {
+            auto const& state = input_method_state();
+            if (state.is_enabled && state.input_mode != Web::HTML::InputMode::None)
+                report_soft_input_request(m_tab_id);
+            return;
+        }
+        // FIXME: The result does not tell whether the page moved, which a scroller that is at its end does not, but
+        //        only whether the page let the gesture be.
+        if (event.type == Web::MouseEvent::Type::MouseWheel && !first_is_one_of(result, Web::EventResult::Dropped, Web::EventResult::Cancelled, Web::EventResult::NothingToScroll))
+            report_page_scroll(m_tab_id, static_cast<float>(event.wheel_delta_x), static_cast<float>(event.wheel_delta_y));
+    };
 }
 
 WebViewImplementationNative::~WebViewImplementationNative()
@@ -47,7 +66,7 @@ WebViewImplementationNative::~WebViewImplementationNative()
         ANativeWindow_release(m_window);
 }
 
-void WebViewImplementationNative::set_window(ANativeWindow* window, Web::DevicePixelSize size, double device_pixel_ratio)
+void WebViewImplementationNative::set_window(ANativeWindow* window, WindowGeometry geometry)
 {
     if (m_window)
         ANativeWindow_release(m_window);
@@ -59,20 +78,74 @@ void WebViewImplementationNative::set_window(ANativeWindow* window, Web::DeviceP
         return;
     }
 
-    resize(size, device_pixel_ratio);
+    resize(geometry);
     set_system_visibility_state(Web::HTML::VisibilityState::Visible);
     set_has_system_focus(true);
     paint_into_window();
 }
 
-void WebViewImplementationNative::resize(Web::DevicePixelSize size, double device_pixel_ratio)
+void WebViewImplementationNative::resize(WindowGeometry geometry)
 {
-    if (size.is_empty())
+    if (geometry.size.is_empty())
         return;
+    bool covers_more = geometry.obscured_bottom > m_window_geometry.obscured_bottom;
+    m_window_geometry = geometry;
     if (m_window)
-        ANativeWindow_setBuffersGeometry(m_window, size.width().value(), size.height().value(), WINDOW_FORMAT_RGBA_8888);
+        ANativeWindow_setBuffersGeometry(m_window, geometry.size.width().value(), geometry.size.height().value(), WINDOW_FORMAT_RGBA_8888);
+    apply_window_geometry();
+
+    // A soft keyboard that comes up must not hide the field that the user types into.
+    if (covers_more)
+        scroll_caret_into_view();
+}
+
+// The page's viewport is the part of the window that nothing covers. In desktop mode the page is laid out at least as
+// wide as on a desktop, and its device pixel ratio shrinks to fit that into the window.
+void WebViewImplementationNative::apply_window_geometry()
+{
+    static constexpr double desktop_viewport_width = 980;
+
+    auto const& geometry = m_window_geometry;
+    if (geometry.size.is_empty())
+        return;
+    auto device_pixel_ratio = geometry.device_pixel_ratio;
+    if (m_is_desktop_mode)
+        device_pixel_ratio = min(device_pixel_ratio, geometry.size.width().value() / desktop_viewport_width);
     m_device_pixel_ratio = device_pixel_ratio;
-    reset_viewport_size(size);
+
+    auto visible_height = max(geometry.size.height().value() - max(geometry.obscured_bottom, 0), 1);
+    reset_viewport_size({ geometry.size.width().value(), visible_height });
+}
+
+void WebViewImplementationNative::set_desktop_mode(bool enabled)
+{
+    if (m_is_desktop_mode == enabled)
+        return;
+    m_is_desktop_mode = enabled;
+    apply_window_geometry();
+    report_state();
+    // FIXME: Send the user agent of a desktop browser too, which the engine has only for all tabs at once.
+    // A page that the mode is set for before anything loads, as for a new tab, need not reload.
+    if (url() != URL::about_blank())
+        reload();
+}
+
+// Scrolls the page by as much as the caret is below the part of the viewport that it shows, as other browsers do when
+// the soft keyboard covers the focused field.
+void WebViewImplementationNative::scroll_caret_into_view()
+{
+    static constexpr int margin_in_css_pixels = 16;
+
+    auto const& state = input_method_state();
+    if (!state.is_enabled || !state.caret_rect.has_value())
+        return;
+    auto viewport_height = viewport_size().height().value();
+    auto margin = static_cast<int>(margin_in_css_pixels * m_device_pixel_ratio);
+    auto caret_bottom = state.caret_rect->bottom().value() + margin;
+    if (caret_bottom <= viewport_height)
+        return;
+    auto position = Web::DevicePixelPoint { state.caret_rect->x().value(), min(state.caret_rect->y().value(), viewport_height - 1) };
+    scroll(position, { 0, static_cast<float>(caret_bottom - viewport_height) }, Web::ScrollGesturePhase::None);
 }
 
 // Copies the frame on display into the window. Ladybird's bitmaps are BGRA, which Android's software surfaces do not
@@ -186,7 +259,19 @@ void WebViewImplementationNative::did_change_state()
 
 void WebViewImplementationNative::report_state() const
 {
-    report_tab_state(m_tab_id, url().serialize(), title().to_utf8_but_should_be_ported_to_utf16(), is_loading(), can_navigate_back(), can_navigate_forward());
+    report_tab_state(m_tab_id, {
+                                   .url = url().serialize(),
+                                   .title = title().to_utf8_but_should_be_ported_to_utf16(),
+                                   .is_loading = is_loading(),
+                                   .can_go_back = can_navigate_back(),
+                                   .can_go_forward = can_navigate_forward(),
+                                   .is_desktop_mode = m_is_desktop_mode,
+                               });
+}
+
+void WebViewImplementationNative::report_input_method_state() const
+{
+    report_tab_input_method_state(m_tab_id, input_method_state());
 }
 
 }

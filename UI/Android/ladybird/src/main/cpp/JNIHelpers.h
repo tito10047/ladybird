@@ -45,6 +45,7 @@ private:
 // Java strings are UTF-16. Reading them as such keeps characters outside the BMP intact, which the "modified UTF-8"
 // of GetStringUTFChars() does not.
 Optional<String> string_from_jstring(JNIEnv*, jstring);
+Optional<Utf16String> utf16_string_from_jstring(JNIEnv*, jstring);
 Optional<ByteString> byte_string_from_jstring(JNIEnv*, jstring);
 Optional<Vector<ByteString>> byte_strings_from_jarray(JNIEnv*, jobjectArray);
 

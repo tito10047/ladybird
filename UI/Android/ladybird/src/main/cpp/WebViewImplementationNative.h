@@ -20,9 +20,22 @@ public:
     static ErrorOr<NonnullOwnPtr<WebViewImplementationNative>> create(i64 tab_id, Core::AnonymousBuffer theme, WebView::IsPrivate);
     virtual ~WebViewImplementationNative() override;
 
+    // What the application shows the page in: a window of a size in physical pixels, whose bottom rows something else,
+    // such as the soft keyboard, covers.
+    struct WindowGeometry {
+        Web::DevicePixelSize size;
+        double device_pixel_ratio { 1 };
+        int obscured_bottom { 0 };
+    };
+
     // Takes over a reference to the window. Null detaches the tab from its window.
-    void set_window(ANativeWindow*, Web::DevicePixelSize, double device_pixel_ratio);
-    void resize(Web::DevicePixelSize, double device_pixel_ratio);
+    void set_window(ANativeWindow*, WindowGeometry);
+    void resize(WindowGeometry);
+    // Copies the frame on display into the window again.
+    void redraw() { paint_into_window(); }
+
+    // Lays the page out as wide as a desktop's, scaled down to fit, and reloads it.
+    void set_desktop_mode(bool);
 
     void tap(Web::DevicePixelPoint);
     void scroll(Web::DevicePixelPoint, Gfx::FloatPoint delta, Web::ScrollGesturePhase);
@@ -31,14 +44,20 @@ public:
 private:
     WebViewImplementationNative(i64 tab_id, Core::AnonymousBuffer theme, WebView::IsPrivate);
 
+    void apply_window_geometry();
     void paint_into_window();
+    void scroll_caret_into_view();
     void report_state() const;
+    void report_input_method_state() const;
 
     // ^WebView::ViewImplementation
     virtual void did_change_state() override;
 
     i64 m_tab_id { 0 };
     ANativeWindow* m_window { nullptr };
+    WindowGeometry m_window_geometry;
+    bool m_is_desktop_mode { false };
+    // The things that delay the load event of the page, such as images and scripts that it still fetches.
 };
 
 }

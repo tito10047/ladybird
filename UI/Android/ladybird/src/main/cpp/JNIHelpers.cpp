@@ -89,6 +89,20 @@ Optional<String> string_from_jstring(JNIEnv* env, jstring string)
     return result.release_value();
 }
 
+// The text of an input method may hold a lone surrogate while it composes, which the page gets as it is.
+Optional<Utf16String> utf16_string_from_jstring(JNIEnv* env, jstring string)
+{
+    if (!string)
+        return {};
+    auto length = env->GetStringLength(string);
+    auto const* characters = env->GetStringChars(string, nullptr);
+    if (!characters)
+        return {};
+    auto result = Utf16String::from_utf16(Utf16View { reinterpret_cast<char16_t const*>(characters), static_cast<size_t>(length) });
+    env->ReleaseStringChars(string, characters);
+    return result;
+}
+
 Optional<ByteString> byte_string_from_jstring(JNIEnv* env, jstring string)
 {
     auto result = string_from_jstring(env, string);
