@@ -20,6 +20,8 @@ public:
     ~ProcessMonitor();
 
     ErrorOr<void> add_process(Core::Process const&);
+    // Forgets a process whose exit was reported some other way.
+    void remove_process(pid_t);
 #if !defined(AK_OS_WINDOWS)
     void handle_exited_processes();
 #endif
