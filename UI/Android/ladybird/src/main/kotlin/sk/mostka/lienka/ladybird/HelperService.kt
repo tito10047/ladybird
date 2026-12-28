@@ -99,6 +99,7 @@ abstract class HelperService(private val library: String, private val sandboxPol
         // Keep in sync with HelperServiceMain.cpp.
         const val SANDBOX_HELPER = 0
         const val SANDBOX_UNTRUSTED_CONTENT = 1
+        const val SANDBOX_MEDIA_HELPER = 2
 
         // The stack that the main thread of an executable has.
         private const val HELPER_STACK_SIZE = 8L * 1024 * 1024
@@ -128,15 +129,16 @@ class CompositorService1 : CompositorService()
 
 // MediaCodec and AAudio reach the media services of the system, which an isolated process may not. Each media server has
 // a VideoDecoderServer of its own, and one answers what the device can decode; each renderer that plays sound has an
-// AudioServer. When the slots run out, a page decodes its video in software or plays no sound.
-abstract class VideoDecoderServerService : HelperService("ladybird-video", SANDBOX_HELPER)
+// AudioServer. When the slots run out, a page decodes its video in software or plays no sound. They reach the system over
+// Binder alone, so their filter takes the network away.
+abstract class VideoDecoderServerService : HelperService("ladybird-video", SANDBOX_MEDIA_HELPER)
 class VideoDecoderServerService0 : VideoDecoderServerService()
 class VideoDecoderServerService1 : VideoDecoderServerService()
 class VideoDecoderServerService2 : VideoDecoderServerService()
 class VideoDecoderServerService3 : VideoDecoderServerService()
 class VideoDecoderServerService4 : VideoDecoderServerService()
 
-abstract class AudioServerService : HelperService("ladybird-audio", SANDBOX_HELPER)
+abstract class AudioServerService : HelperService("ladybird-audio", SANDBOX_MEDIA_HELPER)
 class AudioServerService0 : AudioServerService()
 class AudioServerService1 : AudioServerService()
 class AudioServerService2 : AudioServerService()
