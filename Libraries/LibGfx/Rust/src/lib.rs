@@ -40,13 +40,12 @@ pub mod paint_enums;
 pub mod path;
 pub mod png_encoder;
 pub mod sfnt;
-// NB: LibGfx's copy of the crate has this on every platform. Another copy has it where nothing in it depends on the
-//     features of the crate.
+// NB: Only LibGfx's copy of the crate has this, as it calls the font matcher of the platform.
 #[cfg(any(
     feature = "fontconfig",
     feature = "direct-write",
     feature = "core-text",
-    target_os = "android",
+    feature = "ndk-font-matcher",
     test
 ))]
 mod system_fonts;
@@ -61,7 +60,7 @@ pub mod yuv;
     feature = "fontconfig",
     feature = "direct-write",
     feature = "core-text",
-    target_os = "android",
+    feature = "ndk-font-matcher",
     test
 ))]
 use system_fonts::ipc_types;

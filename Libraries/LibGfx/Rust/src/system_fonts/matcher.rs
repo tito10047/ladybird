@@ -19,11 +19,19 @@ use super::matcher_core_text as platform;
 use super::matcher_direct_write as platform;
 #[cfg(all(feature = "fontconfig", not(test)))]
 use super::matcher_fontconfig as platform;
+#[cfg(all(feature = "ndk-font-matcher", not(test)))]
+use super::matcher_ndk as platform;
 #[cfg(test)]
 use super::test_support::matcher as platform;
 
 /// A platform without a font matcher matches no installed fonts.
-#[cfg(not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)))]
+#[cfg(not(any(
+    feature = "fontconfig",
+    feature = "direct-write",
+    feature = "core-text",
+    feature = "ndk-font-matcher",
+    test
+)))]
 mod platform {
     use super::SystemFontMatch;
     use crate::face::FfiFaceStyle;
@@ -81,7 +89,13 @@ pub(super) enum SystemFontMatch {
 struct MatchCaches {
     /// By the path and the face index that a match gave.
     #[cfg_attr(
-        not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+        not(any(
+            feature = "fontconfig",
+            feature = "direct-write",
+            feature = "core-text",
+            feature = "ndk-font-matcher",
+            test
+        )),
         allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
     )]
     loadable_files: HashMap<(Vec<u8>, u32), Option<SystemFontFile>>,
@@ -94,7 +108,13 @@ fn match_caches() -> MutexGuard<'static, MatchCaches> {
 }
 
 #[cfg_attr(
-    not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+    not(any(
+        feature = "fontconfig",
+        feature = "direct-write",
+        feature = "core-text",
+        feature = "ndk-font-matcher",
+        test
+    )),
     allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
 )]
 fn format_of(bytes: &[u8]) -> FontFileFormat {
@@ -106,7 +126,13 @@ fn format_of(bytes: &[u8]) -> FontFileFormat {
 }
 
 #[cfg_attr(
-    not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+    not(any(
+        feature = "fontconfig",
+        feature = "direct-write",
+        feature = "core-text",
+        feature = "ndk-font-matcher",
+        test
+    )),
     allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
 )]
 fn find_loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {
@@ -133,7 +159,13 @@ fn find_loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {
 
 /// The face of an installed font file at its canonical path, if a typeface loads from it.
 #[cfg_attr(
-    not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)),
+    not(any(
+        feature = "fontconfig",
+        feature = "direct-write",
+        feature = "core-text",
+        feature = "ndk-font-matcher",
+        test
+    )),
     allow(dead_code, reason = "a platform without a font matcher loads no installed fonts")
 )]
 pub(super) fn loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {

@@ -15,6 +15,8 @@ fontconfig = []
 core-text = []
 # Matches installed fonts with DirectWrite, for LibGfx's copy of the crate alone.
 direct-write = ["dep:windows", "dep:windows-core"]
+# Matches installed fonts with the font matcher of the Android NDK, for LibGfx's copy of the crate alone.
+ndk-font-matcher = []
 
 [dependencies]
 ak = { path = "../../../AK/Rust" }
