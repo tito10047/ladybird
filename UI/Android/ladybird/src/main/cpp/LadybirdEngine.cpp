@@ -174,9 +174,12 @@ void report_tab_input_method_state(i64 tab_id, WebView::ViewImplementation::Inpu
     auto text_before_cursor = env.jstring_from_utf16(state.text_before_cursor.utf16_view());
     auto text_after_cursor = env.jstring_from_utf16(state.text_after_cursor.utf16_view());
     if (text_before_cursor && text_after_cursor) {
+        auto const& field = state.focused_field;
         env->CallStaticVoidMethod(s_tab_class, s_tab_input_method_state_method, static_cast<jlong>(tab_id), state.is_enabled,
             state.is_sensitive, static_cast<jint>(to_underlying(state.input_mode)), static_cast<jint>(state.cursor_position),
-            static_cast<jint>(state.anchor_position), text_before_cursor, text_after_cursor);
+            static_cast<jint>(state.anchor_position), text_before_cursor, text_after_cursor, state.has_surrounding_text,
+            field.has_value(), static_cast<jlong>(field.has_value() ? field->page_id.value() : 0),
+            static_cast<jlong>(field.has_value() ? field->element_id.value() : 0));
     }
     env.clear_pending_exception("a tab's input method state"sv);
     if (text_before_cursor)
@@ -295,7 +298,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEng
         env->DeleteLocalRef(tab_class);
         s_tab_state_method = env->GetStaticMethodID(s_tab_class, "onNativeState", "(JLjava/lang/String;Ljava/lang/String;ZZZIZ)V");
         VERIFY(s_tab_state_method);
-        s_tab_input_method_state_method = env->GetStaticMethodID(s_tab_class, "onNativeInputMethodState", "(JZZIIILjava/lang/String;Ljava/lang/String;)V");
+        s_tab_input_method_state_method = env->GetStaticMethodID(s_tab_class, "onNativeInputMethodState", "(JZZIIILjava/lang/String;Ljava/lang/String;ZZJJ)V");
         VERIFY(s_tab_input_method_state_method);
         s_tab_soft_input_request_method = env->GetStaticMethodID(s_tab_class, "onNativeSoftInputRequest", "(J)V");
         VERIFY(s_tab_soft_input_request_method);

@@ -49,11 +49,18 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
     }
 
     /**
+     * A field that takes text: its element in the page (or frame) that hosts it. Another value is another field, even
+     * of the same kind; the same element keeps it while it has the focus and after it gets the focus back.
+     */
+    data class InputField(val pageId: Long, val elementId: Long)
+
+    /**
      * What an input method needs to know of the focused field of the page, as of the last report of the engine.
      *
      * The positions are in UTF-16 code units, in the value of a form field or in the text node of the caret of an
      * editable element. [textBeforeCursor] and [textAfterCursor] are the text around the cursor, up to a limit.
-     * A field without a selection API, such as a password, email or number field, reports no text and the positions 0.
+     * A field without a selection API, such as a password, email or number field, reports no text and the positions 0
+     * ([hasSurroundingText] is false).
      */
     data class InputMethodState(
         /** Something that takes text has the focus. */
@@ -67,6 +74,10 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
         val anchorPosition: Int = 0,
         val textBeforeCursor: String = "",
         val textAfterCursor: String = "",
+        /** The text and positions above describe the field. */
+        val hasSurroundingText: Boolean = false,
+        /** The focused field, `null` when nothing that takes text has the focus. */
+        val field: InputField? = null,
     )
 
     /** What the page tells the application. All methods are called on the main thread. */
@@ -293,6 +304,10 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
             anchorPosition: Int,
             textBeforeCursor: String,
             textAfterCursor: String,
+            hasSurroundingText: Boolean,
+            hasField: Boolean,
+            fieldPageId: Long,
+            fieldElementId: Long,
         ) {
             val state = InputMethodState(
                 isEnabled = isEnabled,
@@ -302,6 +317,8 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
                 anchorPosition = anchorPosition,
                 textBeforeCursor = textBeforeCursor,
                 textAfterCursor = textAfterCursor,
+                hasSurroundingText = hasSurroundingText,
+                field = if (hasField) InputField(fieldPageId, fieldElementId) else null,
             )
             mainHandler.post { tabs[id]?.update(state) }
         }

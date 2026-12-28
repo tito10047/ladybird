@@ -8,7 +8,7 @@
 }
 -keep class sk.mostka.lienka.ladybird.LadybirdTab {
     static void onNativeState(long, java.lang.String, java.lang.String, boolean, boolean, boolean, int, boolean);
-    static void onNativeInputMethodState(long, boolean, boolean, int, int, int, java.lang.String, java.lang.String);
+    static void onNativeInputMethodState(long, boolean, boolean, int, int, int, java.lang.String, java.lang.String, boolean, boolean, long, long);
     static void onNativeSoftInputRequest(long);
     static void onNativePageScroll(long, float, float);
 }
