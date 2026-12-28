@@ -677,6 +677,14 @@ public:
 
     // Used by platform input methods to drive marked/preedit-text composition, and to query the on-screen caret
     // position for placing IME overlays.
+    // A field that takes text input: its element, in the page that hosts it.
+    struct InputMethodField {
+        Web::PageId page_id;
+        Web::UniqueNodeID element_id;
+
+        bool operator==(InputMethodField const&) const = default;
+    };
+
     struct InputMethodState {
         // The most code units that a renderer reports on each side of the cursor.
         static constexpr size_t MAX_SURROUNDING_TEXT_LENGTH = 1024;
@@ -691,6 +699,11 @@ public:
         Optional<Web::DevicePixelRect> caret_rect;
         // The kind of virtual keyboard the focused field asks for.
         Web::HTML::InputMode input_mode { Web::HTML::InputMode::Text };
+        // The text around the cursor describes the focused field. Password, email and number fields take text input
+        // without reporting it.
+        bool has_surrounding_text { false };
+        // The focused field, to tell one field from the next, as an input method starts anew in another field.
+        Optional<InputMethodField> focused_field;
     };
 
     void set_marked_text_from_input_method(Utf16String const& text);

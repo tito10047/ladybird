@@ -3538,6 +3538,8 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
     bool is_sensitive = false;
     auto input_mode = Web::HTML::InputMode::Text;
     Web::Editing::InputMethodSurroundingText surrounding;
+    bool has_surrounding_text = false;
+    Optional<Web::UniqueNodeID> focused_element_id;
 
     auto navigable = page->page().hosted_focused_navigable();
     if (auto document = navigable ? navigable->active_document() : nullptr) {
@@ -3553,12 +3555,14 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             if (input_element && !Web::HTML::input_has_type_fact(*input_element, Web::DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT))
                 is_enabled = false;
             input_mode = input_mode_of(html_element);
+            focused_element_id = html_element.unique_id();
 
             if (input_element && Web::HTML::input_type_state(*input_element) == Web::HTML::InputTypeState::Password) {
                 // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
                 //     works without surrounding text.
                 is_sensitive = true;
             } else if (Web::HTML::text_control_selection_applies(*text_control)) {
+                has_surrounding_text = true;
                 surrounding = Web::Editing::input_method_surrounding_text(*document);
             }
         } else if (auto focused_area = document->focused_area(); focused_area && focused_area->is_editable_or_editing_host()) {
@@ -3566,12 +3570,14 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             // this. While it's false, no composition begins: A dead key would be dropped before the engine ever saw it.
             is_enabled = true;
             input_mode = input_mode_of(*focused_area);
+            has_surrounding_text = true;
+            focused_element_id = focused_area->unique_id();
 
             surrounding = Web::Editing::input_method_surrounding_text(*document);
         }
     }
 
-    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, surrounding.cursor, surrounding.anchor, move(surrounding.before), move(surrounding.after), input_mode);
+    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, surrounding.cursor, surrounding.anchor, move(surrounding.before), move(surrounding.after), input_mode, has_surrounding_text, focused_element_id);
 }
 
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)
