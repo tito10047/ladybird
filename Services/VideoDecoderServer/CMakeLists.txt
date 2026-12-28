@@ -1,14 +1,18 @@
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME videodecoderserver_service FEATURES allocator)
 # The crate calls into the C++ media library, event loop and transports through their C interfaces.
 target_link_libraries(videodecoderserver_service INTERFACE LibCore LibIPC LibMediaCodecs)
+if (ANDROID)
+    # The MediaCodec decoder calls the NDK directly.
+    target_link_libraries(videodecoderserver_service INTERFACE mediandk)
+endif()
 if (APPLE)
     # The VideoToolbox decoder calls the frameworks directly.
     target_link_libraries(videodecoderserver_service INTERFACE "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox")
 endif()
 
-add_executable(VideoDecoderServer main.cpp)
+ladybird_helper_process_executable(VideoDecoderServer main.cpp)
 
-if (LINUX)
+if (LINUX OR ANDROID)
     target_sources(VideoDecoderServer PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(VideoDecoderServer PRIVATE SandboxMacOS.cpp)
