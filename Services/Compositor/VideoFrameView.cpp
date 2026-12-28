@@ -60,7 +60,7 @@ bool pixels_are_in_surface(VideoFramePixelsView const& pixels)
 {
 #if defined(AK_OS_MACOS)
     return pixels.io_surface != nullptr;
-#elif defined(AK_OS_LINUX)
+#elif defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     return pixels.dma_buf_object_count > 0;
 #elif defined(AK_OS_WINDOWS)
     return pixels.shared_texture != nullptr;
