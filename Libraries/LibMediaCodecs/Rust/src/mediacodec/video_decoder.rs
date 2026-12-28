@@ -200,6 +200,8 @@ pub struct MediaCodecVideoDecoder {
     // MediaCodec is given the codec-specific data again after a flush, before the next frame.
     needs_codec_specific_data: bool,
     output_layout: Option<OutputLayout>,
+    // The codec announced a new output format, which output_layout is to be computed from.
+    output_format_changed: bool,
     end_of_stream_requested: bool,
     end_of_stream_queued: bool,
     end_of_stream_received: bool,
@@ -282,6 +284,7 @@ impl MediaCodecVideoDecoder {
             config,
             needs_codec_specific_data: false,
             output_layout: None,
+            output_format_changed: false,
             end_of_stream_requested: false,
             end_of_stream_queued: false,
             end_of_stream_received: false,
@@ -301,6 +304,7 @@ impl MediaCodecVideoDecoder {
         self.config = Some(config);
         self.needs_codec_specific_data = false;
         self.output_layout = None;
+        self.output_format_changed = false;
         self.end_of_stream_requested = false;
         self.end_of_stream_queued = false;
         self.end_of_stream_received = false;
@@ -359,18 +363,22 @@ impl MediaCodecVideoDecoder {
             let Some(codec) = self.codec.as_mut() else {
                 return Ok(taken);
             };
-            if self.output_layout.is_none() {
+            // The output format describes the pictures only once the codec announced it; before that, it is the format
+            // that the codec was configured with, which has no color format or layout of the codec's own.
+            if self.output_format_changed {
                 let format = codec.output_format()?;
                 let Some(config) = self.config.as_ref() else {
                     return Err(MediaCodecError::invalid("The codec is not configured"));
                 };
                 self.output_layout = Some(output_layout(&format, config)?);
+                self.output_format_changed = false;
             }
             let buffer = match codec.dequeue_output_buffer(timeout)? {
                 OutputEvent::TryAgain => return Ok(taken),
                 OutputEvent::OutputBuffersChanged => continue,
+                // NB: The format is read on the next turn, as the event borrows the codec until then.
                 OutputEvent::OutputFormatChanged => {
-                    self.output_layout = None;
+                    self.output_format_changed = true;
                     continue;
                 }
                 OutputEvent::Buffer(buffer) => buffer,
@@ -388,8 +396,10 @@ impl MediaCodecVideoDecoder {
                 continue;
             }
 
+            // MediaCodec announces the format before the first picture of a codec, and keeps it over a flush.
             let Some(layout) = self.output_layout else {
-                return Err(MediaCodecError::invalid("The layout of MediaCodec's output is unknown"));
+                buffer.release(false)?;
+                return Err(MediaCodecError::invalid("MediaCodec put out a picture before its format"));
             };
             // The picture is copied out in the layout of a slot of the frame pool, whose planes start aligned.
             let plane_layout = slot_layout(layout.width, layout.height)?;
@@ -639,7 +649,7 @@ impl VideoDecoder for MediaCodecVideoDecoder {
             }
             self.needs_codec_specific_data = true;
         }
-        self.output_layout = None;
+        // NB: The layout stays, as a flushed codec puts out pictures in the format that it announced before.
         self.end_of_stream_requested = false;
         self.end_of_stream_queued = false;
         self.end_of_stream_received = false;
