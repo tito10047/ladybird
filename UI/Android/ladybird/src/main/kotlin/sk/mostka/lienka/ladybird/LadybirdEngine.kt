@@ -8,10 +8,12 @@
 package sk.mostka.lienka.ladybird
 
 import android.content.Context
+import android.os.Looper
 import java.io.File
 
 /**
- * The Ladybird engine of the process. Start it once with [start], then open pages with [createTab].
+ * The Ladybird engine of the process. Start it once with [start], off the main thread, then open pages with [createTab]
+ * on the main thread.
  *
  * The engine runs on a thread of its own; the methods of this class and of [LadybirdTab] only queue work for it and
  * return at once. Its helpers (WebContent, RequestServer, ImageDecoder, Compositor) run in services of the application,
@@ -40,11 +42,19 @@ class LadybirdEngine private constructor() : AutoCloseable {
     }
 
     companion object {
+        @Volatile
         private var instance: LadybirdEngine? = null
 
-        /** Starts the engine, or gives the one that runs already. Throws if it cannot start, or if it has stopped. */
+        /**
+         * Starts the engine, or gives the one that runs already. Throws if it cannot start, or if it has stopped.
+         *
+         * Blocks until the engine runs, which takes a while (it installs its resources, opens the profile and starts its
+         * first helpers), so it must not be called on the main thread. Calls from several threads start one engine.
+         */
         @JvmStatic
+        @Synchronized
         fun start(context: Context): LadybirdEngine {
+            check(Looper.myLooper() != Looper.getMainLooper()) { "The Ladybird engine must not be started on the main thread" }
             instance?.let { engine ->
                 check(!engine.isClosed) { "The Ladybird engine has stopped, and does not start again in the same process" }
                 return engine

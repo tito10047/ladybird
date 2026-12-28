@@ -14,25 +14,33 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
-import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.util.concurrent.Executor
 
 /**
  * Starts the helpers of the engine as services of the application (see [HelperService]).
  *
- * The engine calls [launch] and [terminate] on its own thread; everything else happens on the main thread. Each helper
- * has an identifier from the engine, which stands in for its process ID there. When a helper's process ends, the engine
- * hears of it through [nativeHelperDidExit], as it would hear of a child process that exited.
+ * The engine calls [launch] and [terminate] on its own thread; everything else, the binding of the services included,
+ * happens on a thread of the launcher. Not on the main thread: the engine waits for a helper it has just launched (a
+ * synchronous IPC message to the new RequestServer as it starts, for one), and the main thread may be busy, or may
+ * itself be waiting for the engine. Each helper has an identifier from the engine, which stands in for its process ID
+ * there. When a helper's process ends, the engine hears of it through [nativeHelperDidExit], as it would hear of a child
+ * process that exited.
  *
  * Based on the helper launcher of the Android port by TenLux (BSD-2-Clause).
  */
 internal class HelperLauncher(context: Context) {
     private val context = context.applicationContext
-    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // NB: The launcher lives for as long as the process does (the engine keeps it), and so does its thread.
+    private val thread = HandlerThread("LadybirdHelpers").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val executor = Executor { handler.post(it) }
 
     // The services of each kind of helper, by the name that LibWebView gives the helper.
     private class HelperKind(val services: List<Class<out HelperService>>) {
@@ -97,7 +105,7 @@ internal class HelperLauncher(context: Context) {
                 exit()
                 return
             }
-            mainHandler.postDelayed({ exit() }, TERMINATION_TIMEOUT_MS)
+            handler.postDelayed({ exit() }, TERMINATION_TIMEOUT_MS)
         }
 
         override fun onBindingDied(name: ComponentName) {
@@ -167,14 +175,14 @@ internal class HelperLauncher(context: Context) {
             putIntArray(HelperService.KEY_HANDLE_KINDS, handleKinds)
             putParcelableArray(HelperService.KEY_HANDLES, descriptors.toTypedArray())
         }
-        mainHandler.post { bind(helperId, kind, launchData, descriptors) }
+        handler.post { bind(helperId, kind, launchData, descriptors) }
         return true
     }
 
     /** Called by the engine on its thread. */
     @Suppress("unused") // Called from native code.
     fun terminate(helperId: Long) {
-        mainHandler.post { helpers[helperId]?.terminate() }
+        handler.post { helpers[helperId]?.terminate() }
     }
 
     private fun bind(helperId: Long, kind: HelperKind, launchData: Bundle, handles: List<ParcelFileDescriptor>) {
@@ -190,9 +198,9 @@ internal class HelperLauncher(context: Context) {
         val intent = Intent(context, service)
         val flags = Context.BIND_AUTO_CREATE
         val isBound = if (kind.isIsolated) {
-            context.bindIsolatedService(intent, flags, "helper$helperId", { mainHandler.post(it) }, helper)
+            context.bindIsolatedService(intent, flags, "helper$helperId", executor, helper)
         } else {
-            context.bindService(intent, helper, flags)
+            context.bindService(intent, flags, executor, helper)
         }
         if (!isBound) {
             Log.e(TAG, "Could not bind ${service.simpleName}")

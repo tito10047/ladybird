@@ -26,34 +26,54 @@ import sk.mostka.lienka.ladybird.LadybirdTab
  *     adb shell am start -n sk.mostka.lienka.enginetest/.MainActivity --es url https://ladybird.org
  */
 class MainActivity : Activity(), SurfaceHolder.Callback {
-    private lateinit var tab: LadybirdTab
+    // Null until the engine has started, which happens off the main thread.
+    private var tab: LadybirdTab? = null
     private lateinit var view: PageView
-    private var hasSurface = false
+    private var surface: SurfaceHolder? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val engine = LadybirdEngine.start(this)
-        tab = engine.createTab()
+        view = PageView(this)
+        view.holder.addCallback(this)
+        setContentView(view)
+        title = "Starting the engine…"
+
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+            val tab = tab
+            if (tab != null && tab.state.canGoBack) tab.goBack() else finish()
+        }
+
+        Thread({
+            val engine = runCatching { LadybirdEngine.start(applicationContext) }
+            runOnUiThread { engine.fold(::showPage) { onEngineFailed(it) } }
+        }, "LadybirdStart").start()
+    }
+
+    private fun showPage(engine: LadybirdEngine) {
+        if (isDestroyed) return
+        val tab = engine.createTab()
+        this.tab = tab
         tab.listener = object : LadybirdTab.Listener {
             override fun onStateChanged(state: LadybirdTab.State) {
                 title = state.title.ifEmpty { state.url }
                 Log.i(TAG, "Page: loading=${state.isLoading} back=${state.canGoBack} forward=${state.canGoForward}")
             }
         }
-
-        view = PageView(this)
-        view.holder.addCallback(this)
-        setContentView(view)
-        tab.load(urlToOpen())
-
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-            if (tab.state.canGoBack) tab.goBack() else finish()
+        surface?.let { holder ->
+            val frame = holder.surfaceFrame
+            tab.attachSurface(holder.surface, frame.width(), frame.height(), resources.displayMetrics.density)
         }
+        tab.load(urlToOpen())
+    }
+
+    private fun onEngineFailed(error: Throwable) {
+        Log.e(TAG, "The engine did not start", error)
+        title = "The engine did not start"
     }
 
     override fun onDestroy() {
-        tab.close()
+        tab?.close()
         super.onDestroy()
     }
 
@@ -68,17 +88,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         val density = resources.displayMetrics.density
-        if (hasSurface) {
-            tab.resizeSurface(width, height, density)
-        } else {
-            hasSurface = true
-            tab.attachSurface(holder.surface, width, height, density)
-        }
+        val hadSurface = surface != null
+        surface = holder
+        val tab = tab ?: return
+        if (hadSurface) tab.resizeSurface(width, height, density) else tab.attachSurface(holder.surface, width, height, density)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        hasSurface = false
-        tab.detachSurface()
+        surface = null
+        tab?.detachSurface()
     }
 
     private inner class PageView(activity: Activity) : SurfaceView(activity) {
@@ -88,11 +106,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
 
         @SuppressLint("ClickableViewAccessibility") // The page handles its clicks itself.
-        override fun onTouchEvent(event: MotionEvent): Boolean = tab.onTouchEvent(event)
+        override fun onTouchEvent(event: MotionEvent): Boolean = tab?.onTouchEvent(event) ?: false
 
-        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = tab.onKeyEvent(event) || super.onKeyDown(keyCode, event)
+        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = tab?.onKeyEvent(event) == true || super.onKeyDown(keyCode, event)
 
-        override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = tab.onKeyEvent(event) || super.onKeyUp(keyCode, event)
+        override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = tab?.onKeyEvent(event) == true || super.onKeyUp(keyCode, event)
     }
 
     private companion object {
