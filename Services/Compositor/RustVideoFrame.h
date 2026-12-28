@@ -23,7 +23,7 @@ extern "C" {
 // A libmedia_rust VideoFrame. A pointer to one that Rust hands over carries one reference.
 struct LadybirdMediaRustVideoFrame;
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 struct LadybirdMediaVideoFrameDmaBufPlaneView {
     u32 object_index { 0 };
     u32 offset { 0 };
@@ -46,7 +46,7 @@ struct LadybirdMediaVideoFramePixelsView {
     i32 surface_height { 0 };
 #if defined(AK_OS_MACOS)
     IOSurfaceRef io_surface { nullptr };
-#elif defined(AK_OS_LINUX)
+#elif defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     static constexpr size_t MAXIMUM_DMA_BUF_PLANE_COUNT = 4;
     u32 drm_format { 0 };
     u32 dma_buf_object_count { 0 };
@@ -91,10 +91,12 @@ static_assert(offsetof(LadybirdMediaVideoFramePixelsView, surface_width) == 40);
 static_assert(offsetof(LadybirdMediaVideoFramePixelsView, surface_height) == 44);
 #if defined(AK_OS_MACOS)
 static_assert(sizeof(LadybirdMediaVideoFramePixelsView) == 56);
-#elif defined(AK_OS_LINUX)
+#elif defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 static_assert(sizeof(LadybirdMediaVideoFramePixelsView) == 136);
 #elif defined(AK_OS_WINDOWS)
 static_assert(sizeof(LadybirdMediaVideoFramePixelsView) == 64);
+#else
+static_assert(sizeof(LadybirdMediaVideoFramePixelsView) == 48);
 #endif
 static_assert(offsetof(LadybirdMediaVideoFrameView, timestamp) == 16);
 static_assert(offsetof(LadybirdMediaVideoFrameView, width) == 48);

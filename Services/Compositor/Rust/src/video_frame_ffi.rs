@@ -102,6 +102,9 @@ const _: () = assert!(size_of::<VideoFramePixelsView>() == 56);
 const _: () = assert!(size_of::<VideoFramePixelsView>() == 136);
 #[cfg(windows)]
 const _: () = assert!(size_of::<VideoFramePixelsView>() == 64);
+// Android is Linux to the C++ code (AK_OS_LINUX), but has no DMA-BUF surfaces, so neither side has their fields.
+#[cfg(target_os = "android")]
+const _: () = assert!(size_of::<VideoFramePixelsView>() == 48);
 const _: () = assert!(offset_of!(VideoFrameView, timestamp) == 16);
 const _: () = assert!(offset_of!(VideoFrameView, width) == 48);
 const _: () = assert!(offset_of!(VideoFrameView, color_metadata) == 56);
