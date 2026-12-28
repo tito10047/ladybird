@@ -1,6 +1,10 @@
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service FEATURES allocator)
 # The crate calls into the C++ decoders, event loop and transports through their C interfaces.
 target_link_libraries(mediaserver_service INTERFACE LibCore LibIPC LibMediaCodecs)
+if (ANDROID)
+    # The crate holds the MediaCodec decoder too, though only the VideoDecoderServer uses it.
+    target_link_libraries(mediaserver_service INTERFACE mediandk)
+endif()
 if (APPLE)
     # The AudioToolbox decoder calls the framework directly.
     target_link_libraries(mediaserver_service INTERFACE "-framework AudioToolbox")
@@ -15,9 +19,9 @@ test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service FEA
 # The unit tests call into the C++ decoders, and so link what the executable does.
 add_rust_test_dependencies(mediaserver_service LibCore LibIPC LibMediaCodecs)
 
-add_executable(MediaServer main.cpp)
+ladybird_helper_process_executable(MediaServer main.cpp)
 
-if (LINUX)
+if (LINUX OR ANDROID)
     target_sources(MediaServer PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(MediaServer PRIVATE SandboxMacOS.cpp)

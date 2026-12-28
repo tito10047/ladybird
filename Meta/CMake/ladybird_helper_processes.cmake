@@ -17,9 +17,12 @@ set(ladybird_helper_processes
 # application load in processes of their own (UI/Android). These are the helpers that have a service so far.
 if (ANDROID)
     set(ladybird_helper_processes
+        AudioServer
         Compositor
         ImageDecoder
+        MediaServer
         RequestServer
+        VideoDecoderServer
         WebContent
     )
 endif()
