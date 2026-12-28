@@ -9,6 +9,7 @@
 #include <AK/Error.h>
 #include <AK/Span.h>
 #include <AK/Vector.h>
+#include <LibSandbox/Policy.h>
 #include <linux/filter.h>
 
 namespace Sandbox {
@@ -73,8 +74,15 @@ enum class BinderAccess : bool {
     WriteReadOnly,
 };
 
+struct AndroidHelperPolicy {
+    BinderAccess binder_access { BinderAccess::Full };
+    // A helper whose network access is denied may only create sockets of the local machine (AF_UNIX), which IPC, the
+    // log and the property service of Android use, and may not start programs.
+    NetworkAccess network_access { NetworkAccess::Allowed };
+};
+
 // The filter of a helper that runs in a service of an Android application, see Seccomp.cpp.
-[[nodiscard]] ErrorOr<void> install_android_helper_filter(BinderAccess);
+[[nodiscard]] ErrorOr<void> install_android_helper_filter(AndroidHelperPolicy);
 #endif
 
 }

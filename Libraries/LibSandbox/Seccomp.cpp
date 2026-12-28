@@ -3245,7 +3245,7 @@ static void log_android_helper_refusal(int, siginfo_t* info, void* context)
 #    endif
 }
 
-ErrorOr<void> install_android_helper_filter(BinderAccess binder_access)
+ErrorOr<void> install_android_helper_filter(AndroidHelperPolicy policy)
 {
     TRY(install_no_new_privileges());
 
@@ -3327,7 +3327,26 @@ ErrorOr<void> install_android_helper_filter(BinderAccess binder_access)
         TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
     }
 
-    if (binder_access == BinderAccess::WriteReadOnly) {
+    if (policy.network_access == NetworkAccess::Denied) {
+        // Sockets of the local machine only. The helper reaches the system over Binder, and the other processes of the
+        // engine over socket pairs, which only exist as AF_UNIX. A refused domain gets the errno of one the kernel
+        // lacks, so a library that probes for it carries on.
+        for (u32 syscall_number : { static_cast<u32>(__NR_socket), static_cast<u32>(__NR_socketpair) }) {
+            TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall_number, 0, 4)));
+            TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(0)));
+            TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_UNIX, 1, 0)));
+            TRY(filter.try_append(refuse(EAFNOSUPPORT)));
+            TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
+        }
+
+        // Nor does it start programs, which would run with the permissions of the application, the network among them.
+        for (u32 syscall_number : { static_cast<u32>(__NR_execve), static_cast<u32>(__NR_execveat) }) {
+            TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall_number, 0, 1)));
+            TRY(filter.try_append(refuse(EACCES)));
+        }
+    }
+
+    if (policy.binder_access == BinderAccess::WriteReadOnly) {
         // Every Binder request is an ioctl of type 'b' on the Binder device. The requests listed here stay allowed.
         // BINDER_WRITE_READ carries the transactions themselves: the Binder threads of the Android runtime end the
         // process when the driver refuses it, as happens on the first message from the system (a change of
