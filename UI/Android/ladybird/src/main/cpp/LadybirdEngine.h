@@ -41,5 +41,7 @@ void report_tab_input_method_state(i64 tab_id, WebView::ViewImplementation::Inpu
 void report_soft_input_request(i64 tab_id);
 // The page let a scroll gesture of the user scroll it, by a delta in physical pixels.
 void report_page_scroll(i64 tab_id, float delta_x, float delta_y);
+// The icon of the page changed, given as PNG, or it has none. The URL is where the icon came from, if it did.
+void report_tab_favicon(i64 tab_id, Optional<ReadonlyBytes> png, Optional<String> const& icon_url);
 
 }

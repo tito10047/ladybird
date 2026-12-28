@@ -11,6 +11,7 @@
     static void onNativeInputMethodState(long, boolean, boolean, int, int, int, java.lang.String, java.lang.String, boolean, boolean, long, long);
     static void onNativeSoftInputRequest(long);
     static void onNativePageScroll(long, float, float);
+    static void onNativeFavicon(long, byte[], java.lang.String);
 }
 # Android starts the services by the names in the manifest.
 -keep class * extends sk.mostka.lienka.ladybird.HelperService

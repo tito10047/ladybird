@@ -9,6 +9,7 @@
 #include <AK/GenericShorthands.h>
 #include <AK/Utf16String.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/SharedImageBuffer.h>
 #include <LibWebView/PageBackingStores.h>
 #include <android/native_window.h>
@@ -46,6 +47,9 @@ WebViewImplementationNative::WebViewImplementationNative(i64 tab_id, Core::Anony
     };
     on_input_method_state_change = [this] {
         report_input_method_state();
+    };
+    on_favicon_change = [this](Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url) {
+        report_favicon(favicon, icon_url);
     };
     on_finish_handling_mouse_event = [this](Web::MouseEvent const& event, Web::EventResult result) {
         // As the Qt UI does, a click that leaves a field that takes text focused asks for the soft keyboard, even if the
@@ -277,6 +281,25 @@ void WebViewImplementationNative::report_state() const
                                    .resources_delaying_load = m_resources_delaying_load,
                                    .is_desktop_mode = m_is_desktop_mode,
                                });
+}
+
+// The icon goes to the application as PNG, which it decodes and may keep in a cache of icons as it is.
+void WebViewImplementationNative::report_favicon(Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url) const
+{
+    if (!favicon.has_value()) {
+        report_tab_favicon(m_tab_id, {}, {});
+        return;
+    }
+    auto png = Gfx::PNGWriter::encode(*favicon);
+    if (png.is_error()) {
+        warnln("Ladybird: Could not encode the favicon of a page: {}", png.error());
+        report_tab_favicon(m_tab_id, {}, {});
+        return;
+    }
+    Optional<String> url;
+    if (icon_url.has_value())
+        url = icon_url->serialize();
+    report_tab_favicon(m_tab_id, png.value().bytes(), url);
 }
 
 void WebViewImplementationNative::report_input_method_state() const

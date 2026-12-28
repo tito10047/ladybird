@@ -80,6 +80,18 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
         val field: InputField? = null,
     )
 
+    /**
+     * The icon of the page as PNG ([png], not to be modified), and where it came from ([url]; `null` for an icon that
+     * did not come from a URL, such as one a script drew). Equal when the bytes and the URL are.
+     */
+    class Favicon(val png: ByteArray, val url: String?) {
+        override fun equals(other: Any?): Boolean = other is Favicon && other.url == url && other.png.contentEquals(png)
+
+        override fun hashCode(): Int = 31 * png.contentHashCode() + (url?.hashCode() ?: 0)
+
+        override fun toString(): String = "Favicon(${png.size} bytes, url=$url)"
+    }
+
     /** What the page tells the application. All methods are called on the main thread. */
     interface Listener {
         fun onStateChanged(state: State)
@@ -91,6 +103,9 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
 
         /** The page let a scroll gesture of the user scroll it, by a delta in surface pixels (positive: reading on). */
         fun onPageScrolled(deltaX: Float, deltaY: Float) {}
+
+        /** The page got another icon, or has none (`null`), as when another page loads. */
+        fun onFaviconChanged(favicon: Favicon?) {}
     }
 
     private val id = nextId.getAndIncrement()
@@ -100,6 +115,10 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
         private set
 
     var inputMethodState = InputMethodState()
+        private set
+
+    /** The icon of the page, as of the last report of the engine; `null` while it has none. */
+    var favicon: Favicon? = null
         private set
 
     var listener: Listener? = null
@@ -263,6 +282,12 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
         listener?.onInputMethodStateChanged(state)
     }
 
+    private fun update(favicon: Favicon?) {
+        if (isClosed || favicon == this.favicon) return
+        this.favicon = favicon
+        listener?.onFaviconChanged(favicon)
+    }
+
     companion object {
         private const val NAVIGATE_BACK = 0
         private const val NAVIGATE_FORWARD = 1
@@ -333,6 +358,13 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
         @Suppress("unused") // Called from native code.
         private fun onNativePageScroll(id: Long, deltaX: Float, deltaY: Float) {
             mainHandler.post { tabs[id]?.let { tab -> if (!tab.isClosed) tab.listener?.onPageScrolled(deltaX, deltaY) } }
+        }
+
+        @JvmStatic
+        @Suppress("unused") // Called from native code.
+        private fun onNativeFavicon(id: Long, png: ByteArray?, url: String?) {
+            val favicon = png?.let { Favicon(it, url) }
+            mainHandler.post { tabs[id]?.update(favicon) }
         }
 
         @JvmStatic private external fun nativeCreate(id: Long, isPrivate: Boolean)

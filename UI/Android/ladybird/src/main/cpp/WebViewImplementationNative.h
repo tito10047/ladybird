@@ -49,6 +49,7 @@ private:
     void scroll_caret_into_view();
     void report_state() const;
     void report_input_method_state() const;
+    void report_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url) const;
 
     // ^WebView::ViewImplementation
     virtual void did_change_state() override;
