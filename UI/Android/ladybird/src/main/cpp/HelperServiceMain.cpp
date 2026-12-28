@@ -12,6 +12,7 @@
 #include "JNIHelpers.h"
 #include <AK/ByteString.h>
 #include <AK/Format.h>
+#include <AK/Optional.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
 #include <LibCore/Handle.h>
@@ -34,9 +35,25 @@ enum class SandboxPolicy : jint {
     // The filter that every helper gets.
     Helper = 0,
     // A helper that handles the web's content in an isolated process (the renderer, the image decoder, the media
-    // server) also has no use for Binder. The service took what it needed over Binder before this runs.
+    // server) also has no use for Binder or the network. The service took what it needed over Binder before this runs.
     UntrustedContent = 1,
+    // A helper that runs as the application for the media services of the system (MediaCodec, AAudio), which it
+    // reaches over Binder. It has no use for the network.
+    MediaHelper = 2,
 };
+
+Optional<Sandbox::AndroidHelperPolicy> filter_policy(SandboxPolicy policy)
+{
+    switch (policy) {
+    case SandboxPolicy::Helper:
+        return Sandbox::AndroidHelperPolicy {};
+    case SandboxPolicy::UntrustedContent:
+        return Sandbox::AndroidHelperPolicy { .binder_access = Sandbox::BinderAccess::WriteReadOnly, .network_access = Sandbox::NetworkAccess::Denied };
+    case SandboxPolicy::MediaHelper:
+        return Sandbox::AndroidHelperPolicy { .binder_access = Sandbox::BinderAccess::Full, .network_access = Sandbox::NetworkAccess::Denied };
+    }
+    return {};
+}
 
 }
 
@@ -132,13 +149,12 @@ extern "C" JNIEXPORT jint JNICALL Java_sk_mostka_lienka_ladybird_HelperService_n
 
     // NB: The filter is installed before the helper runs any code of its own, and a helper that cannot have it does not
     //     run at all.
-    auto sandbox_policy = static_cast<SandboxPolicy>(java_sandbox_policy);
-    if (sandbox_policy != SandboxPolicy::Helper && sandbox_policy != SandboxPolicy::UntrustedContent) {
+    auto policy = filter_policy(static_cast<SandboxPolicy>(java_sandbox_policy));
+    if (!policy.has_value()) {
         warnln("Ladybird helper: The launch message asks for an unknown sandbox policy");
         return failure_exit_code;
     }
-    auto binder_access = sandbox_policy == SandboxPolicy::UntrustedContent ? Sandbox::BinderAccess::WriteReadOnly : Sandbox::BinderAccess::Full;
-    if (auto result = Sandbox::install_android_helper_filter(binder_access); result.is_error()) {
+    if (auto result = Sandbox::install_android_helper_filter(*policy); result.is_error()) {
         warnln("Ladybird helper: Could not install the sandbox filter: {}", result.error());
         return failure_exit_code;
     }
