@@ -33,8 +33,9 @@ enum class HandleKind : jint {
 enum class SandboxPolicy : jint {
     // The filter that every helper gets.
     Helper = 0,
-    // A renderer also has no use for Binder. The service took what it needed over Binder before this runs.
-    Renderer = 1,
+    // A helper that handles the web's content in an isolated process (the renderer, the image decoder, the media
+    // server) also has no use for Binder. The service took what it needed over Binder before this runs.
+    UntrustedContent = 1,
 };
 
 }
@@ -132,11 +133,11 @@ extern "C" JNIEXPORT jint JNICALL Java_sk_mostka_lienka_ladybird_HelperService_n
     // NB: The filter is installed before the helper runs any code of its own, and a helper that cannot have it does not
     //     run at all.
     auto sandbox_policy = static_cast<SandboxPolicy>(java_sandbox_policy);
-    if (sandbox_policy != SandboxPolicy::Helper && sandbox_policy != SandboxPolicy::Renderer) {
+    if (sandbox_policy != SandboxPolicy::Helper && sandbox_policy != SandboxPolicy::UntrustedContent) {
         warnln("Ladybird helper: The launch message asks for an unknown sandbox policy");
         return failure_exit_code;
     }
-    auto binder_access = sandbox_policy == SandboxPolicy::Renderer ? Sandbox::BinderAccess::WriteReadOnly : Sandbox::BinderAccess::Full;
+    auto binder_access = sandbox_policy == SandboxPolicy::UntrustedContent ? Sandbox::BinderAccess::WriteReadOnly : Sandbox::BinderAccess::Full;
     if (auto result = Sandbox::install_android_helper_filter(binder_access); result.is_error()) {
         warnln("Ladybird helper: Could not install the sandbox filter: {}", result.error());
         return failure_exit_code;

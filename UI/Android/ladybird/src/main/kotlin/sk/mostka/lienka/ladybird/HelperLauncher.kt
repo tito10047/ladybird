@@ -52,6 +52,7 @@ internal class HelperLauncher(context: Context) {
     private val kinds = mapOf(
         "ladybird-render" to HelperKind(listOf(WebContentService::class.java)),
         "ladybird-image" to HelperKind(listOf(ImageDecoderService::class.java)),
+        "ladybird-media" to HelperKind(listOf(MediaServerService::class.java)),
         "ladybird-net" to HelperKind(
             listOf(
                 RequestServerService0::class.java,
@@ -61,6 +62,23 @@ internal class HelperLauncher(context: Context) {
             ),
         ),
         "ladybird-gpu" to HelperKind(listOf(CompositorService0::class.java, CompositorService1::class.java)),
+        "ladybird-video" to HelperKind(
+            listOf(
+                VideoDecoderServerService0::class.java,
+                VideoDecoderServerService1::class.java,
+                VideoDecoderServerService2::class.java,
+                VideoDecoderServerService3::class.java,
+                VideoDecoderServerService4::class.java,
+            ),
+        ),
+        "ladybird-audio" to HelperKind(
+            listOf(
+                AudioServerService0::class.java,
+                AudioServerService1::class.java,
+                AudioServerService2::class.java,
+                AudioServerService3::class.java,
+            ),
+        ),
     )
 
     private inner class Helper(

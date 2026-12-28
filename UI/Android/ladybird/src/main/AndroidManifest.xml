@@ -13,8 +13,8 @@
 
         <!-- The helpers of the engine, see HelperService.kt. None is exported: only the application binds them. -->
 
-        <!-- The renderer and the image decoder handle what the web sends, so they run isolated: with a user ID of their
-             own and no permissions, in a new process for each instance. -->
+        <!-- The renderer, the image decoder and the media server handle what the web sends, so they run isolated: with a
+             user ID of their own and no permissions, in a new process for each instance. -->
         <service
             android:name=".WebContentService"
             android:exported="false"
@@ -25,6 +25,11 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":ladybird_image" />
+        <service
+            android:name=".MediaServerService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":ladybird_media" />
 
         <!-- RequestServer needs the network, the Compositor the GPU. One process per service. -->
         <service
@@ -51,5 +56,43 @@
             android:name=".CompositorService1"
             android:exported="false"
             android:process=":ladybird_gpu1" />
+
+        <!-- MediaCodec and AAudio reach the media services of the system, which an isolated process may not. -->
+        <service
+            android:name=".VideoDecoderServerService0"
+            android:exported="false"
+            android:process=":ladybird_video0" />
+        <service
+            android:name=".VideoDecoderServerService1"
+            android:exported="false"
+            android:process=":ladybird_video1" />
+        <service
+            android:name=".VideoDecoderServerService2"
+            android:exported="false"
+            android:process=":ladybird_video2" />
+        <service
+            android:name=".VideoDecoderServerService3"
+            android:exported="false"
+            android:process=":ladybird_video3" />
+        <service
+            android:name=".VideoDecoderServerService4"
+            android:exported="false"
+            android:process=":ladybird_video4" />
+        <service
+            android:name=".AudioServerService0"
+            android:exported="false"
+            android:process=":ladybird_audio0" />
+        <service
+            android:name=".AudioServerService1"
+            android:exported="false"
+            android:process=":ladybird_audio1" />
+        <service
+            android:name=".AudioServerService2"
+            android:exported="false"
+            android:process=":ladybird_audio2" />
+        <service
+            android:name=".AudioServerService3"
+            android:exported="false"
+            android:process=":ladybird_audio3" />
     </application>
 </manifest>
