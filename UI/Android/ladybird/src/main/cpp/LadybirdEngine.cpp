@@ -101,6 +101,7 @@ static jmethodID s_tab_state_method { nullptr };
 static jmethodID s_tab_input_method_state_method { nullptr };
 static jmethodID s_tab_soft_input_request_method { nullptr };
 static jmethodID s_tab_page_scroll_method { nullptr };
+static jmethodID s_tab_favicon_method { nullptr };
 
 bool run_on_engine_thread(Function<void()> function)
 {
@@ -200,6 +201,27 @@ void report_page_scroll(i64 tab_id, float delta_x, float delta_y)
     JavaEnvironment env;
     env->CallStaticVoidMethod(s_tab_class, s_tab_page_scroll_method, static_cast<jlong>(tab_id), static_cast<jfloat>(delta_x), static_cast<jfloat>(delta_y));
     env.clear_pending_exception("a tab's scroll"sv);
+}
+
+void report_tab_favicon(i64 tab_id, Optional<ReadonlyBytes> png, Optional<String> const& icon_url)
+{
+    JavaEnvironment env;
+    jbyteArray java_png = nullptr;
+    if (png.has_value()) {
+        java_png = env->NewByteArray(static_cast<jsize>(png->size()));
+        if (!java_png) {
+            env.clear_pending_exception("a tab's favicon"sv);
+            return;
+        }
+        env->SetByteArrayRegion(java_png, 0, static_cast<jsize>(png->size()), reinterpret_cast<jbyte const*>(png->data()));
+    }
+    jstring java_icon_url = icon_url.has_value() ? env.jstring_from_ak_string(*icon_url) : nullptr;
+    env->CallStaticVoidMethod(s_tab_class, s_tab_favicon_method, static_cast<jlong>(tab_id), java_png, java_icon_url);
+    env.clear_pending_exception("a tab's favicon"sv);
+    if (java_png)
+        env->DeleteLocalRef(java_png);
+    if (java_icon_url)
+        env->DeleteLocalRef(java_icon_url);
 }
 
 static void set_status(EngineState::Status status, RefPtr<Core::WeakEventLoopReference> event_loop = {})
@@ -304,6 +326,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEng
         VERIFY(s_tab_soft_input_request_method);
         s_tab_page_scroll_method = env->GetStaticMethodID(s_tab_class, "onNativePageScroll", "(JFF)V");
         VERIFY(s_tab_page_scroll_method);
+        s_tab_favicon_method = env->GetStaticMethodID(s_tab_class, "onNativeFavicon", "(J[BLjava/lang/String;)V");
+        VERIFY(s_tab_favicon_method);
     }
 
     // The directories of the profile, which StandardPaths finds through the environment, as on Linux.
