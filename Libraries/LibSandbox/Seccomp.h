@@ -66,13 +66,15 @@ private:
 };
 
 #if defined(AK_OS_ANDROID)
-enum class RefusesBinder : bool {
-    No,
-    Yes,
+// Which Binder requests a helper may make. The renderer only gets BINDER_WRITE_READ, which the Binder threads of the
+// Android runtime need for the messages the system sends every process.
+enum class BinderAccess : bool {
+    Full,
+    WriteReadOnly,
 };
 
 // The filter of a helper that runs in a service of an Android application, see Seccomp.cpp.
-[[nodiscard]] ErrorOr<void> install_android_helper_filter(RefusesBinder);
+[[nodiscard]] ErrorOr<void> install_android_helper_filter(BinderAccess);
 #endif
 
 }

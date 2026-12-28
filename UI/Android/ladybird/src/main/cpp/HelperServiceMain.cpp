@@ -101,8 +101,8 @@ extern "C" JNIEXPORT jint JNICALL Java_sk_mostka_lienka_ladybird_HelperService_n
         warnln("Ladybird helper: The launch message asks for an unknown sandbox policy");
         return failure_exit_code;
     }
-    auto refuses_binder = sandbox_policy == SandboxPolicy::Renderer ? Sandbox::RefusesBinder::Yes : Sandbox::RefusesBinder::No;
-    if (auto result = Sandbox::install_android_helper_filter(refuses_binder); result.is_error()) {
+    auto binder_access = sandbox_policy == SandboxPolicy::Renderer ? Sandbox::BinderAccess::WriteReadOnly : Sandbox::BinderAccess::Full;
+    if (auto result = Sandbox::install_android_helper_filter(binder_access); result.is_error()) {
         warnln("Ladybird helper: Could not install the sandbox filter: {}", result.error());
         return failure_exit_code;
     }
