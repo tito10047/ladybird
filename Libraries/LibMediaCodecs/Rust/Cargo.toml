@@ -19,6 +19,10 @@ libcore_rust = { path = "../../LibCore/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
 libmedia_rust = { path = "../../LibMedia/Rust" }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# The core of the MediaCodec decoders, which is checked in (vendor/README.txt).
+tenlux-mediacodec = { path = "vendor/tenlux-mediacodec" }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",

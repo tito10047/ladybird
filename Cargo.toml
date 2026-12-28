@@ -84,6 +84,8 @@ members = [
 ]
 exclude = [
     "Libraries/LibJS/Flap",
+    # Third-party crates, which keep their own lints.
+    "Libraries/LibMediaCodecs/Rust/vendor",
 ]
 resolver = "2"
 

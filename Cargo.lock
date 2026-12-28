@@ -2389,6 +2389,7 @@ dependencies = [
  "libcore_rust",
  "libipc_rust",
  "libmedia_rust",
+ "tenlux-mediacodec",
  "windows 0.62.2",
  "windows-core 0.62.2",
 ]
@@ -4054,6 +4055,13 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tenlux-mediacodec"
+version = "0.5.0-alpha.3"
+dependencies = [
+ "ndk-sys",
 ]
 
 [[package]]
