@@ -7,13 +7,13 @@
 //! The installed fonts: the service of the UI process that finds, matches and opens them, and the providers through which
 //! `FontDatabase` answers from them.
 //!
-//! NB: Where the platform has a font matcher, only LibGfx's copy of the crate has this module, as it calls Fontconfig,
-//!     CoreText or DirectWrite. C++ reaches the functions here through that library alone, so the state here exists once
-//!     in a process.
+//! NB: Only LibGfx's copy of the crate has this module, as it calls Fontconfig, CoreText, DirectWrite or the font matcher
+//!     of Android. C++ reaches the functions here through that library alone, so the state here exists once in a
+//!     process.
 
 mod catalog;
 mod client;
-#[cfg(any(feature = "core-text", feature = "direct-write", test))]
+#[cfg(any(feature = "core-text", feature = "direct-write", feature = "ndk-font-matcher", test))]
 mod code_point_text;
 #[cfg(all(feature = "core-text", not(test)))]
 mod core_text;
@@ -34,6 +34,8 @@ mod matcher_core_text;
 mod matcher_direct_write;
 #[cfg(all(feature = "fontconfig", not(test)))]
 mod matcher_fontconfig;
+#[cfg(all(feature = "ndk-font-matcher", not(test)))]
+mod matcher_ndk;
 mod path_font_provider;
 mod service;
 mod shared_font_provider;
@@ -57,8 +59,8 @@ unsafe extern "C" {
     fn ladybird_gfx_process_install_font_database(database: *const c_void);
 }
 
-/// The UTF-8 that Fontconfig takes a name as.
-#[cfg(any(feature = "fontconfig", test))]
+/// The UTF-8 that Fontconfig and the font matcher of Android take a name as.
+#[cfg(any(feature = "fontconfig", feature = "ndk-font-matcher", test))]
 fn to_utf8(name: &Utf16FlyString) -> String {
     String::from_utf16_lossy(&name.to_utf16())
 }

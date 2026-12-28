@@ -65,6 +65,8 @@ elseif (APPLE)
     list(APPEND LIBGFX_RUST_FEATURES core-text)
 elseif (WIN32)
     list(APPEND LIBGFX_RUST_FEATURES direct-write)
+elseif (ANDROID)
+    list(APPEND LIBGFX_RUST_FEATURES ndk-font-matcher)
 endif()
 import_rust_crate(
     MANIFEST_PATH Rust/Cargo.toml
@@ -92,6 +94,11 @@ endif()
 if (HAS_DIRECTX)
     target_link_libraries(LibGfx PRIVATE d3d12 dxgi d3dcompiler)
     ladybird_delay_load(LibGfx d3d12.dll dxgi.dll)
+endif()
+
+if (ANDROID)
+    # The font matcher of the NDK.
+    target_link_libraries(LibGfx PRIVATE android)
 endif()
 
 if (WIN32)

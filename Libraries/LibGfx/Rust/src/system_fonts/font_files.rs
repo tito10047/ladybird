@@ -152,7 +152,7 @@ pub(super) fn installed_font_paths() -> Vec<Vec<u8>> {
     // NB: The tests bring their own fonts, and there is no way to list the fonts of the other platforms, such as iOS.
     #[cfg(any(
         test,
-        not(any(feature = "fontconfig", feature = "core-text", target_os = "android", windows))
+        not(any(feature = "fontconfig", feature = "core-text", feature = "ndk-font-matcher", windows))
     ))]
     return Vec::new();
 
@@ -162,10 +162,8 @@ pub(super) fn installed_font_paths() -> Vec<Vec<u8>> {
     #[cfg(all(feature = "core-text", not(test)))]
     return super::matcher_core_text::installed_font_paths();
 
-    // FIXME: We should be using the ASystemFontIterator NDK API here.
-    // There is no guarantee that this will continue to exist on future versions of Android.
-    #[cfg(all(target_os = "android", not(test)))]
-    return vec![b"/system/fonts".to_vec()];
+    #[cfg(all(feature = "ndk-font-matcher", not(test)))]
+    return super::matcher_ndk::installed_font_paths();
 
     #[cfg(all(windows, not(test)))]
     return [("WINDIR", r"Fonts"), ("LOCALAPPDATA", r"Microsoft\Windows\Fonts")]
