@@ -16,6 +16,7 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/NumericLimits.h>
 #include <AK/Queue.h>
+#include <AK/SaturatingMath.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StdLibExtras.h>
 #include <AK/Time.h>
@@ -293,7 +294,12 @@ private:
         if (frames_ahead < 0)
             return now;
 
-        auto nanoseconds_ahead = time_nanoseconds - now.nanoseconds() + frames_ahead * 1'000'000'000 / static_cast<i64>(m_sample_rate.load());
+        auto sample_rate = static_cast<i64>(m_sample_rate.load());
+        if (sample_rate <= 0)
+            return now;
+        // NB: The arithmetic saturates, as the frame position and timestamp come from the device.
+        auto nanoseconds_of_frames_ahead = saturating_mul<i64>(frames_ahead, 1'000'000'000) / sample_rate;
+        auto nanoseconds_ahead = saturating_add<i64>(saturating_sub<i64>(time_nanoseconds, now.nanoseconds()), nanoseconds_of_frames_ahead);
         if (nanoseconds_ahead <= 0)
             return now;
         return now + AK::Duration::from_nanoseconds(nanoseconds_ahead);
