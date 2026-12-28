@@ -87,6 +87,7 @@ class LadybirdEngine private constructor() : AutoCloseable {
                 "XDG_RUNTIME_DIR=${runtime.path}",
                 "TMPDIR=${temporary.path}",
             )
+            val launcher = HelperLauncher(application)
             val arguments = arrayOf(
                 "ladybird",
                 // The page's frames are copied from memory into the surface of the tab (WebViewImplementationNative).
@@ -95,9 +96,9 @@ class LadybirdEngine private constructor() : AutoCloseable {
                 // Linux would stop the Android runtime that runs in their processes.
                 "--disable-sandbox",
                 "--certificate=${certificates.path}",
+                "--max-site-request-servers=${launcher.siteRequestServersPerSession}",
             )
 
-            val launcher = HelperLauncher(application)
             if (!nativeStart(launcher, File(installation, "bin").path, environment, arguments))
                 throw IllegalStateException("The Ladybird engine did not start")
             return LadybirdEngine().also { instance = it }
