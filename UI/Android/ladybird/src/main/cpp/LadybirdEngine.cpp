@@ -14,6 +14,7 @@
 #include "HelperLauncher.h"
 #include "JNIHelpers.h"
 #include "WebViewImplementationNative.h"
+#include "WindowPresenter.h"
 #include <AK/AtomicRefCounted.h>
 #include <AK/ConditionVariable.h>
 #include <AK/HashMap.h>
@@ -285,6 +286,7 @@ static void* engine_thread_main(void*)
         warnln("Ladybird: The engine stopped: {}", result.error());
 
     tabs().clear();
+    WindowPresenter::destroy_shared_context();
     application() = nullptr;
     set_status(EngineState::Status::Finished);
     return nullptr;
