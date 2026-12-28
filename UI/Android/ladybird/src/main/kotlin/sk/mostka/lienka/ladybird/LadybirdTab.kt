@@ -165,7 +165,7 @@ class LadybirdTab internal constructor(isPrivate: Boolean, private val onClose: 
     }
 
     /**
-     * Copies the frame on display into the surface, and returns once it is there (or after a short time, should the
+     * Presents the frame on display in the surface again, and returns once it is there (or after a short time, should the
      * engine be busy). After a resize, that frame may still be of the previous size.
      */
     fun redrawSurface() = whileOpen { nativeRedrawSurface(id) }

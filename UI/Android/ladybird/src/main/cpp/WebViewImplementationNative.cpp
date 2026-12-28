@@ -16,7 +16,6 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/trace.h>
-#include <string.h>
 
 namespace Ladybird {
 
@@ -37,9 +36,9 @@ WebViewImplementationNative::WebViewImplementationNative(i64 tab_id, Core::Anony
     on_ready_to_paint = [this] {
         // A frame that arrives after the tab lost its window, before the Compositor knows that the page is hidden,
         // is the one to show when the tab comes back (see set_window()).
-        if (!m_window)
+        if (!m_has_window)
             m_backing_stores->keep_front_as_backup();
-        paint_into_window();
+        present_frame();
     };
     on_url_change = [this](auto const&) {
         report_state();
@@ -78,19 +77,16 @@ WebViewImplementationNative::WebViewImplementationNative(i64 tab_id, Core::Anony
     };
 }
 
-WebViewImplementationNative::~WebViewImplementationNative()
-{
-    if (m_window)
-        ANativeWindow_release(m_window);
-}
+WebViewImplementationNative::~WebViewImplementationNative() = default;
 
 void WebViewImplementationNative::set_window(ANativeWindow* window, WindowGeometry geometry)
 {
-    if (m_window)
-        ANativeWindow_release(m_window);
-    m_window = window;
+    // NB: The presenter lets go of the window it had before another one takes it, which may be the same window: the
+    //     application shows every tab in one Surface.
+    m_presenter = nullptr;
+    m_has_window = window != nullptr;
 
-    if (!m_window) {
+    if (!window) {
         // The Compositor gives up the backing stores of a hidden page shortly after it is hidden, after which the page
         // would have nothing to show until it paints again, which takes hundreds of milliseconds on a phone (CPU
         // painting). Keeping the frame on display shows it again as soon as the tab gets a window, until a new one.
@@ -100,11 +96,14 @@ void WebViewImplementationNative::set_window(ANativeWindow* window, WindowGeomet
         return;
     }
 
+    m_presenter = WindowPresenter::create(window);
+    if (!m_presenter)
+        warnln("Ladybird: A tab cannot show its page in its window");
     m_shown_at = MonotonicTime::now();
     resize(geometry);
     set_system_visibility_state(Web::HTML::VisibilityState::Visible);
     set_has_system_focus(true);
-    paint_into_window();
+    present_frame();
 }
 
 void WebViewImplementationNative::resize(WindowGeometry geometry)
@@ -113,8 +112,6 @@ void WebViewImplementationNative::resize(WindowGeometry geometry)
         return;
     bool covers_more = geometry.obscured_bottom > m_window_geometry.obscured_bottom;
     m_window_geometry = geometry;
-    if (m_window)
-        ANativeWindow_setBuffersGeometry(m_window, geometry.size.width().value(), geometry.size.height().value(), WINDOW_FORMAT_RGBA_8888);
     apply_window_geometry();
 
     // A soft keyboard that comes up must not hide the field that the user types into.
@@ -172,15 +169,31 @@ void WebViewImplementationNative::scroll_caret_into_view()
     scroll(position, { 0, static_cast<float>(caret_bottom - viewport_height) }, Web::ScrollGesturePhase::None);
 }
 
-// Copies the frame on display into the window. Ladybird's bitmaps are BGRA, which Android's software surfaces do not
-// have, so the copy swaps the red and blue channels.
-// NB: The whole frame is copied, even when only a part of it changed: Android keeps the rest of the buffer when given a
-//     dirty rectangle (ANativeWindow_lock), but it does that by copying it back from the buffer before, and locking a
-//     buffer flushes the CPU caches of all of it, so a partial copy was measured to cost more (docs/android-performance.md
-//     in Lienka).
-void WebViewImplementationNative::paint_into_window()
+// Each frame that the Compositor presents hands a backing store back, and only then is the frame accepted or refused. A
+// refused frame, as one painted into backing stores that a resize replaced, is never shown, but the frame after it only
+// tells what changed since it, so what changed since the frame in the window is not known after one.
+void WebViewImplementationNative::release_backing_store(i32 bitmap_id)
 {
-    if (!m_window)
+    if (m_awaits_acceptance_of_frame)
+        m_damage_since_presented_frame.clear();
+    m_awaits_acceptance_of_frame = true;
+    HeadlessWebView::release_backing_store(bitmap_id);
+}
+
+void WebViewImplementationNative::did_accept_presented_backing_store(i32, Gfx::IntRect damage_rect)
+{
+    m_awaits_acceptance_of_frame = false;
+    if (m_damage_since_presented_frame.has_value())
+        m_damage_since_presented_frame = m_damage_since_presented_frame->united(damage_rect);
+}
+
+// Presents the frame on display in the window. The Compositor tells what each frame changed of the frame before it, so
+// only that part is uploaded to the GPU while the window holds the frames before.
+// NB: A frame kept as a backup is the one shown before the backing stores changed, so what the frames since changed
+//     does not apply to it.
+void WebViewImplementationNative::present_frame()
+{
+    if (!m_presenter)
         return;
     auto frame = backing_stores().displayed_frame();
     if (!frame.has_value() || !frame->shared_image_buffer)
@@ -188,49 +201,28 @@ void WebViewImplementationNative::paint_into_window()
     auto bitmap = frame->shared_image_buffer->bitmap_if_present();
     if (!bitmap)
         return;
+    bool is_backup = !frame->bitmap_id.has_value();
 
+    // NB: The section keeps the name it had when frames were copied on the CPU, so that traces compare.
     ATrace_beginSection("Ladybird copy frame");
     ScopeGuard end_trace_section = [] { ATrace_endSection(); };
-    auto copy_started = MonotonicTime::now();
+    auto presentation_started = MonotonicTime::now();
 
-    ANativeWindow_Buffer buffer;
-    if (ANativeWindow_lock(m_window, &buffer, nullptr) != 0)
+    auto result = m_presenter->present(*bitmap, frame->size, is_backup ? Optional<Gfx::IntRect> {} : m_damage_since_presented_frame);
+    if (!result.is_presented)
         return;
-    if (buffer.format != WINDOW_FORMAT_RGBA_8888 && buffer.format != WINDOW_FORMAT_RGBX_8888) {
-        ANativeWindow_unlockAndPost(m_window);
-        return;
-    }
-
-    auto width = min(buffer.width, bitmap->width());
-    auto height = min(buffer.height, bitmap->height());
-    bool swaps_red_and_blue = bitmap->format() == Gfx::BitmapFormat::BGRA8888 || bitmap->format() == Gfx::BitmapFormat::BGRx8888;
-
-    for (int y = 0; y < buffer.height; ++y) {
-        auto* destination = reinterpret_cast<u32*>(static_cast<u8*>(buffer.bits) + static_cast<size_t>(y) * buffer.stride * sizeof(u32));
-        if (y >= height) {
-            memset(destination, 0xff, static_cast<size_t>(buffer.width) * sizeof(u32));
-            continue;
-        }
-        auto const* source = bitmap->scanline(y);
-        if (swaps_red_and_blue) {
-            for (int x = 0; x < width; ++x) {
-                auto pixel = source[x];
-                destination[x] = (pixel & 0xff00ff00) | ((pixel & 0x00ff0000) >> 16) | ((pixel & 0x000000ff) << 16);
-            }
-        } else {
-            memcpy(destination, source, static_cast<size_t>(width) * sizeof(u32));
-        }
-        if (width < buffer.width)
-            memset(destination + width, 0xff, static_cast<size_t>(buffer.width - width) * sizeof(u32));
-    }
-
-    ANativeWindow_unlockAndPost(m_window);
+    if (is_backup)
+        m_damage_since_presented_frame.clear();
+    else
+        m_damage_since_presented_frame = Gfx::IntRect {};
+    if (result.is_uploaded_in_full)
+        ++m_frame_presentation_statistics.frames_uploaded_in_full;
 
     auto now = MonotonicTime::now();
-    auto copy_time = now - copy_started;
-    ++m_frame_copy_statistics.frames;
-    m_frame_copy_statistics.total += copy_time;
-    m_frame_copy_statistics.longest = max(m_frame_copy_statistics.longest, copy_time);
+    auto presentation_time = now - presentation_started;
+    ++m_frame_presentation_statistics.frames;
+    m_frame_presentation_statistics.total += presentation_time;
+    m_frame_presentation_statistics.longest = max(m_frame_presentation_statistics.longest, presentation_time);
     // NB: The Compositor sends a frame only when something in it changes, so the first one after the navigation started
     //     is usually of the new page; an animation on the page before it can send one earlier.
     if (m_page_load_timing.started.has_value() && !m_page_load_timing.first_frame.has_value())
@@ -254,7 +246,7 @@ void WebViewImplementationNative::did_change_loading_state(bool is_loading)
         if (!m_page_load_timing.requested.has_value())
             m_page_load_timing = {};
         m_page_load_timing.started = MonotonicTime::now();
-        m_frame_copy_statistics = {};
+        m_frame_presentation_statistics = {};
         return;
     }
     if (m_page_load_timing.started.has_value())
@@ -271,10 +263,11 @@ void WebViewImplementationNative::log_page_load_timing()
     auto milliseconds_since_origin = [&](MonotonicTime time) { return (time - origin).to_milliseconds(); };
     auto loaded = milliseconds_since_origin(MonotonicTime::now());
     auto first_frame = timing.first_frame.has_value() ? ByteString::number(milliseconds_since_origin(*timing.first_frame)) : ByteString("?"sv);
-    auto const& copies = m_frame_copy_statistics;
-    auto average_copy_us = copies.frames ? copies.total.to_microseconds() / copies.frames : 0;
-    auto line = ByteString::formatted("{} {}: first frame after {} ms, load after {} ms; {} frames copied, {} us on average, at most {} us",
-        timing.requested.has_value() ? "navigation"sv : "page"sv, url().serialize(), first_frame, loaded, copies.frames, average_copy_us, copies.longest.to_microseconds());
+    auto const& frames = m_frame_presentation_statistics;
+    auto average_us = frames.frames ? frames.total.to_microseconds() / frames.frames : 0;
+    auto line = ByteString::formatted("{} {}: first frame after {} ms, load after {} ms; {} frames presented ({} uploaded in full), {} us on average, at most {} us",
+        timing.requested.has_value() ? "navigation"sv : "page"sv, url().serialize(), first_frame, loaded, frames.frames, frames.frames_uploaded_in_full,
+        average_us, frames.longest.to_microseconds());
     __android_log_write(ANDROID_LOG_INFO, "LadybirdTiming", line.characters());
 }
 
