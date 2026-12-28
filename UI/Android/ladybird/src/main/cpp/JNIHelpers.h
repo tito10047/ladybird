@@ -18,6 +18,14 @@ namespace Ladybird {
 JavaVM* java_vm();
 void set_java_vm(JavaVM*);
 
+// Android connects the standard output and error of an application to /dev/null. The engine's Rust code (ak::warnln)
+// and third-party libraries write their messages there, so this sends each line of the two to logcat instead. Once per
+// process; later calls do nothing.
+void forward_standard_streams_to_log();
+
+// Sends what is left of the standard streams to logcat, and stops forwarding them. For a process that is about to end.
+void finish_forwarding_standard_streams();
+
 // Gives the current thread a JNIEnv for as long as the object lives, attaching the thread to the Java VM if it was not.
 class JavaEnvironment {
 public:

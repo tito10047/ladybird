@@ -12,6 +12,7 @@
 #include "JNIHelpers.h"
 #include <AK/ByteString.h>
 #include <AK/Format.h>
+#include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
 #include <LibCore/Handle.h>
 #include <LibCore/InheritedHandles.h>
@@ -44,6 +45,11 @@ extern "C" JNIEXPORT jint JNICALL Java_sk_mostka_lienka_ladybird_HelperService_n
     JNIEnv* env, jobject, jobjectArray java_arguments, jobjectArray java_environment, jobjectArray java_handle_names, jintArray java_handle_kinds, jintArray java_handles, jint java_sandbox_policy)
 {
     static constexpr jint failure_exit_code = 1;
+
+    // What the helper writes to stderr (the messages of its Rust code, for one) would be lost otherwise.
+    Ladybird::forward_standard_streams_to_log();
+    // The service ends the process as soon as this returns, so what the helper wrote last goes to the log first.
+    ScopeGuard finish_forwarding = [] { Ladybird::finish_forwarding_standard_streams(); };
 
     auto arguments = Ladybird::byte_strings_from_jarray(env, java_arguments);
     auto environment = Ladybird::byte_strings_from_jarray(env, java_environment);
