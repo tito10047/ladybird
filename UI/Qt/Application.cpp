@@ -3571,6 +3571,8 @@ void Application::did_enable_devtools(u16 port)
         if (auto* window = as_if<BrowserWindow>(widget))
             window->on_devtools_enabled();
     }
+    if (on_devtools_changed)
+        on_devtools_changed(port);
 }
 
 void Application::did_disable_devtools()
@@ -3581,6 +3583,8 @@ void Application::did_disable_devtools()
         if (auto* window = as_if<BrowserWindow>(widget))
             window->on_devtools_disabled();
     }
+    if (on_devtools_changed)
+        on_devtools_changed({});
 }
 
 URL::URL Application::new_bug_report_url() const

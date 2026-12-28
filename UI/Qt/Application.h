@@ -44,6 +44,10 @@ class QMenuBar;
 class QMimeData;
 class QWidget;
 
+namespace WebView {
+struct ContextMenuRequest;
+}
+
 namespace Ladybird {
 
 class WebUIPages;
@@ -148,6 +152,12 @@ public:
     Function<void()> on_extension_actions_changed;
     Function<void()> on_extension_shortcuts_changed;
     Function<bool(RemoteView const& owner_view, u64 popup_view_id, String const& extension_id, Gfx::IntSize page_size)> open_extension_popup;
+    // The DevTools server came up on the port, or went down (no port), for the windows of a UI of its own, which are
+    // not browser windows and so are not told otherwise.
+    Function<void(Optional<u16> port)> on_devtools_changed;
+    // Adds the embedder's items to a context menu of a page (of any kind: page, link, image, media), after the
+    // browser's own items and before those of the extensions.
+    Function<void(QMenu&, WebContentView&, WebView::ContextMenuRequest const&)> extend_context_menu;
 
     static WebView::Settings& settings() { return *s_the->m_settings; }
     // Windows can be shown before the settings are known, as the one that asks about an unresponsive browser.

@@ -432,6 +432,8 @@ static QMenu& create_menu_for_request(WebContentView& view, ContextMenuRequest c
 QMenu& create_context_menu(WebContentView& view, ContextMenuRequest const& request)
 {
     auto& menu = create_menu_for_request(view, request);
+    if (auto& extend = Application::the().extend_context_menu)
+        extend(menu, view, request);
     add_extension_items(menu, view.view_id(), request);
     return menu;
 }
