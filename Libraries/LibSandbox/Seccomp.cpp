@@ -20,6 +20,7 @@
 #include <linux/personality.h>
 #if defined(AK_OS_ANDROID)
 #    include <android/log.h>
+#    include <linux/android/binder.h>
 #    include <pthread.h>
 #endif
 #include <linux/sched.h>
@@ -3249,7 +3250,7 @@ static void log_android_helper_refusal(int, siginfo_t* info, void* context)
 #    endif
 }
 
-ErrorOr<void> install_android_helper_filter(RefusesBinder refuses_binder)
+ErrorOr<void> install_android_helper_filter(BinderAccess binder_access)
 {
     TRY(install_no_new_privileges());
 
@@ -3331,11 +3332,13 @@ ErrorOr<void> install_android_helper_filter(RefusesBinder refuses_binder)
         TRY(filter.try_append(SECCOMP_LOAD_SYSCALL_NR));
     }
 
-    if (refuses_binder == RefusesBinder::Yes) {
+    if (binder_access == BinderAccess::WriteReadOnly) {
         // Every Binder request is an ioctl of type 'b' on the Binder device. The requests listed here stay allowed.
-        // FIXME: The Binder threads of the Android runtime end the process when the driver refuses them a request, as
-        //        it does when the system sends the process a message, such as a change of configuration.
-        Vector<u32> const allowed_binder_requests {};
+        // BINDER_WRITE_READ carries the transactions themselves: the Binder threads of the Android runtime end the
+        // process when the driver refuses it, as happens on the first message from the system (a change of
+        // configuration, low memory). Setting up Binder anew (BINDER_SET_CONTEXT_MGR, BINDER_SET_MAX_THREADS, ...)
+        // stays refused; the runtime has done it before the filter is installed.
+        Vector<u32> const allowed_binder_requests { BINDER_WRITE_READ };
         auto const instructions_after_comparisons = 3u;
         TRY(filter.try_append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ioctl, 0, static_cast<u8>(allowed_binder_requests.size() + 5))));
         TRY(filter.try_append(SECCOMP_LOAD_ARGUMENT(1)));
