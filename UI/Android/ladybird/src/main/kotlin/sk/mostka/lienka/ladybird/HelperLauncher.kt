@@ -81,6 +81,15 @@ internal class HelperLauncher(context: Context) {
         ),
     )
 
+    /**
+     * How many RequestServers of sites (`--max-site-request-servers`) each browsing session may have, so that those of
+     * both sessions (normal and private) and the RequestServer of each session fit into the services of RequestServer.
+     * LibWebView starts one for each site otherwise, and a load fails once the services run out
+     * ("RequestServer is currently unavailable"); beyond the limit, sites share the RequestServer of their session.
+     */
+    val siteRequestServersPerSession: Int
+        get() = (kinds.getValue("ladybird-net").services.size - BROWSING_SESSIONS) / BROWSING_SESSIONS
+
     private inner class Helper(
         val id: Long,
         val kind: HelperKind,
@@ -236,6 +245,10 @@ internal class HelperLauncher(context: Context) {
 
     private companion object {
         const val TAG = "Ladybird"
+
+        // The normal browsing session and the private one, each with RequestServers of its own.
+        const val BROWSING_SESSIONS = 2
+
         const val TERMINATION_TIMEOUT_MS = 5_000L
     }
 }
