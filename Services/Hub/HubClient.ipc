@@ -181,6 +181,12 @@ struct WebView::SitePermissionRow {
 }
 
 [ExistingCpp]
+struct WebView::ViewImplementation::InputMethodField {
+    Web::PageId page_id;
+    Web::UniqueNodeID element_id;
+}
+
+[ExistingCpp]
 struct WebView::ViewImplementation::InputMethodState {
     bool is_enabled;
     bool is_sensitive;
@@ -190,6 +196,8 @@ struct WebView::ViewImplementation::InputMethodState {
     Utf16String text_after_cursor;
     Optional<Web::DevicePixelRect> caret_rect;
     Web::HTML::InputMode input_mode;
+    bool has_surrounding_text;
+    Optional<WebView::ViewImplementation::InputMethodField> focused_field;
 }
 
 [ExistingCpp]

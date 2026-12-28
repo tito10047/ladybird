@@ -238,5 +238,26 @@ TEST_CASE(input_method_state)
     view->run_javascript("document.querySelectorAll('input')[1].readOnly = false"_string);
     wait_for_state([&](auto const& state) { return state.is_enabled; });
 
+    // The state says whether it reports the text around the cursor, and which field it describes, so an input method
+    // can start anew in another field. A number field reports no text, whatever its inputmode.
+    view->load_html("<!DOCTYPE html><input value=\"ab\"><input type=\"number\" inputmode=\"numeric\" value=\"12\"><input value=\"cd\">"sv);
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 13; });
+    view->run_javascript("document.querySelectorAll('input')[0].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.has_surrounding_text && state.focused_field.has_value(); });
+    auto first_field = observed_state.focused_field;
+    view->run_javascript("document.querySelectorAll('input')[1].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && !state.has_surrounding_text && state.input_mode == Web::HTML::InputMode::Numeric; });
+    VERIFY(observed_state.focused_field.has_value());
+    VERIFY(observed_state.focused_field != first_field);
+    auto number_field = observed_state.focused_field;
+    view->run_javascript("document.querySelectorAll('input')[2].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.has_surrounding_text && state.focused_field.has_value() && state.focused_field != number_field; });
+    VERIFY(observed_state.focused_field != first_field);
+    view->run_javascript("document.querySelectorAll('input')[2].blur()"_string);
+    view->commit_text_from_input_method("x"_utf16);
+    wait_for_state([&](auto const& state) { return !state.is_enabled; });
+    VERIFY(!observed_state.has_surrounding_text);
+    VERIFY(!observed_state.focused_field.has_value());
+
     outln("PASS: every input-method state change notified the view");
 }

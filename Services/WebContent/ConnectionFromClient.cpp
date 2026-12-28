@@ -3472,6 +3472,8 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
     bool is_enabled = false;
     bool is_sensitive = false;
     auto input_mode = Web::HTML::InputMode::Text;
+    bool has_surrounding_text = false;
+    Optional<Web::UniqueNodeID> focused_element_id;
     i32 cursor_position = 0;
     i32 anchor_position = 0;
     Utf16String text_before_cursor;
@@ -3491,12 +3493,14 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             if (input_element && !Web::HTML::input_has_type_fact(*input_element, Web::DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT))
                 is_enabled = false;
             input_mode = input_mode_of(html_element);
+            focused_element_id = html_element.unique_id();
 
             if (input_element && Web::HTML::input_type_state(*input_element) == Web::HTML::InputTypeState::Password) {
                 // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
                 //     works without surrounding text.
                 is_sensitive = true;
             } else if (Web::HTML::text_control_selection_applies(*text_control)) {
+                has_surrounding_text = true;
                 auto value = Web::HTML::text_control_relevant_value(*text_control);
                 auto selection = Web::HTML::text_control_selection(*text_control);
                 auto cursor = selection.direction == Web::HTML::SelectionDirection::Backward ? selection.start : selection.end;
@@ -3515,6 +3519,8 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             // this. While it's false, no composition begins: A dead key would be dropped before the engine ever saw it.
             is_enabled = true;
             input_mode = input_mode_of(*focused_area);
+            has_surrounding_text = true;
+            focused_element_id = focused_area->unique_id();
 
             // Approximate the surrounding text as the contents of the Text node containing the selection focus. This
             // reports exactly the text a replacement request can reach. With the caret between elements, an empty
@@ -3539,7 +3545,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
         }
     }
 
-    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor), input_mode);
+    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor), input_mode, has_surrounding_text, focused_element_id);
 }
 
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)

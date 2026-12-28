@@ -2972,7 +2972,7 @@ void WebContentPage::relay_finished_input_event(WebContentPage const& reporting_
     }
 }
 
-void WebContentPage::did_update_input_method_state(Optional<Web::DevicePixelRect> caret_rect, bool is_enabled, bool is_sensitive, i32 cursor_position, i32 anchor_position, Utf16String text_before_cursor, Utf16String text_after_cursor, Web::HTML::InputMode input_mode)
+void WebContentPage::did_update_input_method_state(Optional<Web::DevicePixelRect> caret_rect, bool is_enabled, bool is_sensitive, i32 cursor_position, i32 anchor_position, Utf16String text_before_cursor, Utf16String text_after_cursor, Web::HTML::InputMode input_mode, bool has_surrounding_text, Optional<Web::UniqueNodeID> focused_element_id)
 {
 
     // The page hosting the tab's focused navigable describes its text input, in the viewport of its local root.
@@ -2982,7 +2982,11 @@ void WebContentPage::did_update_input_method_state(Optional<Web::DevicePixelRect
         return;
     if (caret_rect.has_value())
         caret_rect->translate_by(traversable.focused_navigable_host_offset());
-    view().set_input_method_state({}, { is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor), caret_rect, input_mode });
+    // NB: Node IDs are only unique within a WebContent process, the page ID tells the processes apart.
+    Optional<ViewImplementation::InputMethodField> focused_field;
+    if (focused_element_id.has_value())
+        focused_field = ViewImplementation::InputMethodField { m_id, *focused_element_id };
+    view().set_input_method_state({}, { is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor), caret_rect, input_mode, has_surrounding_text, move(focused_field) });
 }
 
 void WebContentPage::did_change_theme_color(Gfx::Color color)
