@@ -7,12 +7,15 @@
 #include "WebViewImplementationNative.h"
 #include "LadybirdEngine.h"
 #include <AK/GenericShorthands.h>
+#include <AK/ScopeGuard.h>
 #include <AK/Utf16String.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/SharedImageBuffer.h>
 #include <LibWebView/PageBackingStores.h>
+#include <android/log.h>
 #include <android/native_window.h>
+#include <android/trace.h>
 #include <string.h>
 
 namespace Ladybird {
@@ -21,6 +24,8 @@ ErrorOr<NonnullOwnPtr<WebViewImplementationNative>> WebViewImplementationNative:
 {
     auto view = adopt_own(*new WebViewImplementationNative(tab_id, move(theme), is_private));
     TRY(view->initialize_tab(Web::HTML::VisibilityState::Hidden));
+    // The view reads the frames from shared memory, so the Compositor hands each over once it is painted.
+    view->set_presents_from_cpu_memory(true);
     return view;
 }
 
@@ -30,6 +35,10 @@ WebViewImplementationNative::WebViewImplementationNative(i64 tab_id, Core::Anony
     , m_tab_id(tab_id)
 {
     on_ready_to_paint = [this] {
+        // A frame that arrives after the tab lost its window, before the Compositor knows that the page is hidden,
+        // is the one to show when the tab comes back (see set_window()).
+        if (!m_window)
+            m_backing_stores->keep_front_as_backup();
         paint_into_window();
     };
     on_url_change = [this](auto const&) {
@@ -38,7 +47,8 @@ WebViewImplementationNative::WebViewImplementationNative(i64 tab_id, Core::Anony
     on_title_change = [this](auto const&) {
         report_state();
     };
-    on_loading_state_change = [this](bool) {
+    on_loading_state_change = [this](bool is_loading) {
+        did_change_loading_state(is_loading);
         report_state();
     };
     on_input_method_state_change = [this] {
@@ -81,11 +91,16 @@ void WebViewImplementationNative::set_window(ANativeWindow* window, WindowGeomet
     m_window = window;
 
     if (!m_window) {
+        // The Compositor gives up the backing stores of a hidden page shortly after it is hidden, after which the page
+        // would have nothing to show until it paints again, which takes hundreds of milliseconds on a phone (CPU
+        // painting). Keeping the frame on display shows it again as soon as the tab gets a window, until a new one.
+        m_backing_stores->keep_front_as_backup();
         set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
         set_has_system_focus(false);
         return;
     }
 
+    m_shown_at = MonotonicTime::now();
     resize(geometry);
     set_system_visibility_state(Web::HTML::VisibilityState::Visible);
     set_has_system_focus(true);
@@ -159,6 +174,10 @@ void WebViewImplementationNative::scroll_caret_into_view()
 
 // Copies the frame on display into the window. Ladybird's bitmaps are BGRA, which Android's software surfaces do not
 // have, so the copy swaps the red and blue channels.
+// NB: The whole frame is copied, even when only a part of it changed: Android keeps the rest of the buffer when given a
+//     dirty rectangle (ANativeWindow_lock), but it does that by copying it back from the buffer before, and locking a
+//     buffer flushes the CPU caches of all of it, so a partial copy was measured to cost more (docs/android-performance.md
+//     in Lienka).
 void WebViewImplementationNative::paint_into_window()
 {
     if (!m_window)
@@ -169,6 +188,10 @@ void WebViewImplementationNative::paint_into_window()
     auto bitmap = frame->shared_image_buffer->bitmap_if_present();
     if (!bitmap)
         return;
+
+    ATrace_beginSection("Ladybird copy frame");
+    ScopeGuard end_trace_section = [] { ATrace_endSection(); };
+    auto copy_started = MonotonicTime::now();
 
     ANativeWindow_Buffer buffer;
     if (ANativeWindow_lock(m_window, &buffer, nullptr) != 0)
@@ -202,6 +225,57 @@ void WebViewImplementationNative::paint_into_window()
     }
 
     ANativeWindow_unlockAndPost(m_window);
+
+    auto now = MonotonicTime::now();
+    auto copy_time = now - copy_started;
+    ++m_frame_copy_statistics.frames;
+    m_frame_copy_statistics.total += copy_time;
+    m_frame_copy_statistics.longest = max(m_frame_copy_statistics.longest, copy_time);
+    // NB: The Compositor sends a frame only when something in it changes, so the first one after the navigation started
+    //     is usually of the new page; an animation on the page before it can send one earlier.
+    if (m_page_load_timing.started.has_value() && !m_page_load_timing.first_frame.has_value())
+        m_page_load_timing.first_frame = now;
+    if (m_shown_at.has_value()) {
+        auto line = ByteString::formatted("shown {}: first frame after {} ms", url().serialize(), (now - *m_shown_at).to_milliseconds());
+        __android_log_write(ANDROID_LOG_INFO, "LadybirdTiming", line.characters());
+        m_shown_at.clear();
+    }
+}
+
+void WebViewImplementationNative::note_navigation_requested()
+{
+    m_page_load_timing = {};
+    m_page_load_timing.requested = MonotonicTime::now();
+}
+
+void WebViewImplementationNative::did_change_loading_state(bool is_loading)
+{
+    if (is_loading) {
+        if (!m_page_load_timing.requested.has_value())
+            m_page_load_timing = {};
+        m_page_load_timing.started = MonotonicTime::now();
+        m_frame_copy_statistics = {};
+        return;
+    }
+    if (m_page_load_timing.started.has_value())
+        log_page_load_timing();
+    m_page_load_timing = {};
+}
+
+// One line per page in logcat (tag LadybirdTiming), from the navigation that the user asked for in the application, or
+// else from when the page started loading (a link, a script), to its first frame in the window and to its load event.
+void WebViewImplementationNative::log_page_load_timing()
+{
+    auto const& timing = m_page_load_timing;
+    auto origin = timing.requested.value_or(*timing.started);
+    auto milliseconds_since_origin = [&](MonotonicTime time) { return (time - origin).to_milliseconds(); };
+    auto loaded = milliseconds_since_origin(MonotonicTime::now());
+    auto first_frame = timing.first_frame.has_value() ? ByteString::number(milliseconds_since_origin(*timing.first_frame)) : ByteString("?"sv);
+    auto const& copies = m_frame_copy_statistics;
+    auto average_copy_us = copies.frames ? copies.total.to_microseconds() / copies.frames : 0;
+    auto line = ByteString::formatted("{} {}: first frame after {} ms, load after {} ms; {} frames copied, {} us on average, at most {} us",
+        timing.requested.has_value() ? "navigation"sv : "page"sv, url().serialize(), first_frame, loaded, copies.frames, average_copy_us, copies.longest.to_microseconds());
+    __android_log_write(ANDROID_LOG_INFO, "LadybirdTiming", line.characters());
 }
 
 void WebViewImplementationNative::tap(Web::DevicePixelPoint position)
