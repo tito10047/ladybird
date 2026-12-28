@@ -98,17 +98,21 @@ abstract class HelperService(private val library: String, private val sandboxPol
 
         // Keep in sync with HelperServiceMain.cpp.
         const val SANDBOX_HELPER = 0
-        const val SANDBOX_RENDERER = 1
+        const val SANDBOX_UNTRUSTED_CONTENT = 1
 
         // The stack that the main thread of an executable has.
         private const val HELPER_STACK_SIZE = 8L * 1024 * 1024
     }
 }
 
-// The helpers that run in isolated processes (decisions of the application): a process of their own with a user ID of
-// their own and no permissions. Android starts a new process for each instance that HelperLauncher binds.
-class WebContentService : HelperService("ladybird-render", SANDBOX_RENDERER)
-class ImageDecoderService : HelperService("ladybird-image", SANDBOX_HELPER)
+// The helpers that handle the web's content run in isolated processes (decisions of the application): a process of their
+// own with a user ID of their own and no permissions. Android starts a new process for each instance that HelperLauncher
+// binds.
+class WebContentService : HelperService("ladybird-render", SANDBOX_UNTRUSTED_CONTENT)
+class ImageDecoderService : HelperService("ladybird-image", SANDBOX_UNTRUSTED_CONTENT)
+// The media server reads the containers of audio and video and decodes the audio. MediaCodec cannot run in an isolated
+// process, so it decodes the video in the VideoDecoderServer.
+class MediaServerService : HelperService("ladybird-media", SANDBOX_UNTRUSTED_CONTENT)
 
 // The helpers that need the application's permissions (the network) or the GPU run as the application. Android has one
 // process per declared service of these, so there are as many as the engine may run at once.
@@ -121,3 +125,19 @@ class RequestServerService3 : RequestServerService()
 abstract class CompositorService : HelperService("ladybird-gpu", SANDBOX_HELPER)
 class CompositorService0 : CompositorService()
 class CompositorService1 : CompositorService()
+
+// MediaCodec and AAudio reach the media services of the system, which an isolated process may not. Each media server has
+// a VideoDecoderServer of its own, and one answers what the device can decode; each renderer that plays sound has an
+// AudioServer. When the slots run out, a page decodes its video in software or plays no sound.
+abstract class VideoDecoderServerService : HelperService("ladybird-video", SANDBOX_HELPER)
+class VideoDecoderServerService0 : VideoDecoderServerService()
+class VideoDecoderServerService1 : VideoDecoderServerService()
+class VideoDecoderServerService2 : VideoDecoderServerService()
+class VideoDecoderServerService3 : VideoDecoderServerService()
+class VideoDecoderServerService4 : VideoDecoderServerService()
+
+abstract class AudioServerService : HelperService("ladybird-audio", SANDBOX_HELPER)
+class AudioServerService0 : AudioServerService()
+class AudioServerService1 : AudioServerService()
+class AudioServerService2 : AudioServerService()
+class AudioServerService3 : AudioServerService()
