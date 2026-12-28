@@ -439,8 +439,10 @@ extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nat
     if (!url.has_value())
         return;
     run_on_engine_thread([tab_id, url = url.release_value()] {
-        if (auto* tab = tab_with_id(tab_id))
+        if (auto* tab = tab_with_id(tab_id)) {
+            tab->note_navigation_requested();
             tab->load_from_browser_ui(url);
+        }
     });
 }
 
@@ -459,6 +461,8 @@ extern "C" JNIEXPORT void JNICALL Java_sk_mostka_lienka_ladybird_LadybirdTab_nat
         auto* tab = tab_with_id(tab_id);
         if (!tab)
             return;
+        if (static_cast<NavigationAction>(action) != NavigationAction::Stop)
+            tab->note_navigation_requested();
         switch (static_cast<NavigationAction>(action)) {
         case NavigationAction::Back:
             tab->traverse_the_history_by_delta(-1);
