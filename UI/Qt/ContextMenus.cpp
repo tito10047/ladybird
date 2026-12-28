@@ -505,6 +505,8 @@ static QMenu& create_menu_for_request(WebContentView& view, ContextMenuRequest c
 QMenu& create_context_menu(WebContentView& view, ContextMenuRequest const& request)
 {
     auto& menu = request.hide_default_items ? *new QMenu(&view) : create_menu_for_request(view, request);
+    if (auto& extend = Application::the().extend_context_menu; extend && !request.hide_default_items)
+        extend(menu, view, request);
     add_extension_menus(menu, view, ExtensionMenuLocation::Page, request.extension_menus, request.id, request.overriding_extension);
     return menu;
 }
