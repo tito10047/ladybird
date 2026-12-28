@@ -361,6 +361,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEng
     // The engine runs for as long as the process does.
     pthread_detach(state.thread);
 
+    // NB: This is not the main thread (LadybirdEngine.start), as starting the engine takes a while: it opens the profile
+    //     and waits for its first helpers to answer.
     MutexLocker locker { state.mutex };
     while (state.status == EngineState::Status::Starting)
         state.condition.wait();
