@@ -77,6 +77,9 @@ extern "C" JNIEXPORT jint JNICALL Java_sk_mostka_lienka_ladybird_HelperService_n
             warnln("Ladybird helper: The launch message has a malformed environment variable");
             return failure_exit_code;
         }
+        // The table of inherited handles is made below, for the descriptors as they are in this process.
+        if (Core::is_inherited_handles_environment_entry(entry))
+            continue;
         auto name = entry.substring(0, *separator);
         auto value = entry.substring(*separator + 1);
         if (setenv(name.characters(), value.characters(), 1) != 0) {
@@ -85,19 +88,45 @@ extern "C" JNIEXPORT jint JNICALL Java_sk_mostka_lienka_ladybird_HelperService_n
         }
     }
 
-    // The service took the descriptors over from the message, and they are ours to hand to the helper now.
+    // The service took the descriptors over from the message, and they are ours to hand to the helper now. They go to it
+    // as the kernel would hand them to an executable: open, and named in the INHERITED_HANDLES environment variable, where
+    // both the C++ helpers (Core::take_inherited_socket) and the Rust ones (RequestServer) look for them.
+    Vector<Core::Handle> plain_handles;
+    Vector<Core::SocketHandle> socket_handles;
+    plain_handles.ensure_capacity(handle_count);
+    socket_handles.ensure_capacity(handle_count);
+    Vector<Core::InheritedHandle> inherited_handles;
     for (size_t i = 0; i < handle_count; ++i) {
         switch (static_cast<HandleKind>(handle_kinds[i])) {
         case HandleKind::Handle:
-            Core::add_inherited_handle((*handle_names)[i], Core::Handle::adopt(handles[i]));
+            plain_handles.unchecked_append(Core::Handle::adopt(handles[i]));
+            inherited_handles.append({ (*handle_names)[i], plain_handles.last() });
             break;
         case HandleKind::Socket:
-            Core::add_inherited_socket((*handle_names)[i], Core::SocketHandle::adopt(handles[i]));
+            socket_handles.unchecked_append(Core::SocketHandle::adopt(handles[i]));
+            inherited_handles.append({ (*handle_names)[i], socket_handles.last() });
             break;
         default:
             warnln("Ladybird helper: The launch message has a handle of an unknown kind");
             return failure_exit_code;
         }
+    }
+    if (!inherited_handles.is_empty()) {
+        auto entry = Core::inherited_handles_environment_entry(inherited_handles);
+        if (entry.is_error()) {
+            warnln("Ladybird helper: The launch message has handles that cannot be inherited: {}", entry.error());
+            return failure_exit_code;
+        }
+        auto value = entry.value().substring_view(Core::inherited_handles_environment_variable.length() + 1);
+        if (setenv(ByteString { Core::inherited_handles_environment_variable }.characters(), ByteString { value }.characters(), 1) != 0) {
+            warnln("Ladybird helper: Could not set an environment variable: {}", strerror(errno));
+            return failure_exit_code;
+        }
+        // The helper owns the descriptors now.
+        for (auto& handle : plain_handles)
+            (void)handle.release();
+        for (auto& handle : socket_handles)
+            (void)handle.release();
     }
 
     // NB: The filter is installed before the helper runs any code of its own, and a helper that cannot have it does not
