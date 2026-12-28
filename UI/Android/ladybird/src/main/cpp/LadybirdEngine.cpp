@@ -303,6 +303,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_sk_mostka_lienka_ladybird_LadybirdEng
         state.status = EngineState::Status::Starting;
     }
 
+    // What the engine writes to stderr (the messages of its Rust code, for one) would be lost otherwise.
+    forward_standard_streams_to_log();
+
     auto binary_directory = byte_string_from_jstring(env, java_binary_directory);
     auto environment = byte_strings_from_jarray(env, java_environment);
     auto arguments = byte_strings_from_jarray(env, java_arguments);

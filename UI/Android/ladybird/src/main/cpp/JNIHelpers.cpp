@@ -8,6 +8,13 @@
 #include <AK/Atomic.h>
 #include <AK/Format.h>
 #include <AK/Utf16View.h>
+#include <android/log.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
 namespace Ladybird {
 
@@ -23,6 +30,96 @@ JavaVM* java_vm()
 void set_java_vm(JavaVM* vm)
 {
     s_java_vm.store(vm);
+}
+
+static constexpr char const* standard_stream_log_tag = "Ladybird";
+
+static void* forward_lines_to_log(void* argument)
+{
+    auto fd = static_cast<int>(reinterpret_cast<intptr_t>(argument));
+    // A longer line goes to logcat in pieces, which keeps each under the limit of a log entry (about 4 KiB).
+    char buffer[2048];
+    size_t used = 0;
+    for (;;) {
+        auto count = read(fd, buffer + used, sizeof(buffer) - 1 - used);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0)
+            break;
+        used += static_cast<size_t>(count);
+
+        size_t line_start = 0;
+        for (size_t i = 0; i < used; ++i) {
+            if (buffer[i] != '\n')
+                continue;
+            buffer[i] = '\0';
+            if (i > line_start)
+                __android_log_write(ANDROID_LOG_WARN, standard_stream_log_tag, buffer + line_start);
+            line_start = i + 1;
+        }
+        if (line_start == 0 && used == sizeof(buffer) - 1) {
+            buffer[used] = '\0';
+            __android_log_write(ANDROID_LOG_WARN, standard_stream_log_tag, buffer);
+            used = 0;
+        } else {
+            memmove(buffer, buffer + line_start, used - line_start);
+            used -= line_start;
+        }
+    }
+    close(fd);
+    return nullptr;
+}
+
+static Atomic<bool> s_is_forwarding { false };
+static pthread_t s_forwarding_thread {};
+static Atomic<bool> s_has_forwarding_thread { false };
+
+void forward_standard_streams_to_log()
+{
+    if (s_is_forwarding.exchange(true))
+        return;
+
+    int pipe_fds[2];
+    if (pipe2(pipe_fds, O_CLOEXEC) < 0) {
+        warnln("Ladybird: Could not forward the standard streams to the log: {}", strerror(errno));
+        return;
+    }
+    auto [read_fd, write_fd] = pipe_fds;
+
+    // NB: The reader starts first: a write to a pipe that nobody reads would block once the pipe is full.
+    pthread_t thread;
+    if (auto result = pthread_create(&thread, nullptr, forward_lines_to_log, reinterpret_cast<void*>(static_cast<intptr_t>(read_fd))); result != 0) {
+        warnln("Ladybird: Could not forward the standard streams to the log: {}", strerror(result));
+        close(read_fd);
+        close(write_fd);
+        return;
+    }
+    pthread_setname_np(thread, "LadybirdStdio");
+
+    // The lines of the C library's stdout go out as they are written, not when its buffer is full.
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    if (dup2(write_fd, STDOUT_FILENO) < 0 || dup2(write_fd, STDERR_FILENO) < 0)
+        warnln("Ladybird: Could not forward the standard streams to the log: {}", strerror(errno));
+    close(write_fd);
+    s_forwarding_thread = thread;
+    s_has_forwarding_thread.store(true);
+}
+
+void finish_forwarding_standard_streams()
+{
+    if (!s_has_forwarding_thread.exchange(false))
+        return;
+    fflush(stdout);
+    fflush(stderr);
+    // The standard streams hold the only write ends of the pipe. Once they are gone, the thread reads to the end of what
+    // was written and stops.
+    auto null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    if (null_fd < 0)
+        return;
+    dup2(null_fd, STDOUT_FILENO);
+    dup2(null_fd, STDERR_FILENO);
+    close(null_fd);
+    pthread_join(s_forwarding_thread, nullptr);
 }
 
 JavaEnvironment::JavaEnvironment()
