@@ -48,6 +48,15 @@ private:
 
     // A touch scroll arrives as the steps of the gesture, without the momentum after it.
     virtual bool platform_reports_scroll_momentum() const override { return false; }
+
+    // The renderer runs in an isolated process, which cannot read the resources of the application. So the fonts among
+    // them are served as installed fonts by the font service of this process, which hands their files over.
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions&) override
+    {
+        auto fonts = String::from_byte_string(LexicalPath::join(WebView::s_ladybird_resource_root, "fonts"sv).string());
+        if (!fonts.is_error())
+            browser_options.additional_font_directories.append(fonts.release_value());
+    }
 };
 
 struct EngineState {
